@@ -1,0 +1,25 @@
+<Solution>
+  <Configurations>
+    <Platform Name="Any CPU" />
+    <Platform Name="x64" />
+  </Configurations>
+  <Project Path="FlowUI.WinUI.Demo/FlowUI.WinUI.Demo.csproj" Id="34b6f70b-7bc0-4f65-ad41-53d8a3892335">
+    <Platform Project="x64" />
+    <Deploy />
+  </Project>
+  <Project Path="FlowUI.WinUI.Empty.Integrated/FlowUI.WinUI.Empty.Integrated.csproj" Id="c543f979-5c18-4406-b158-ddd0131e7c63">
+    <Platform Project="x64" />
+    <Deploy />
+  </Project>
+  <Project Path="FlowUI.WinUI.Empty/FlowUI.WinUI.Empty.csproj" Id="505cf637-8789-4baf-87ee-a3ef53b7df41">
+    <Platform Project="x64" />
+    <Deploy />
+  </Project>
+  <Project Path="FlowUI.WinUI.Tests/FlowUI.WinUI.Tests.csproj" Id="606aea93-4204-4465-ba7d-6b20e6cb7bf4">
+    <Platform Project="x64" />
+    <Deploy />
+  </Project>
+  <Project Path="FlowUI.WinUI/FlowUI.WinUI.csproj">
+    <Platform Solution="*|x64" Project="x64" />
+  </Project>
+</Solution>

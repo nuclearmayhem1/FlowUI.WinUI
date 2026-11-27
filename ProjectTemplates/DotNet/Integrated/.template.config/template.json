@@ -1,0 +1,30 @@
+{
+  "$schema": "http://json.schemastore.org/template",
+  "author": "FlowUI",
+  "classifications": [
+    "Windows",
+    "WinUI",
+    "Desktop"
+  ],
+  "identity": "FlowUI.WinUI.Templates.Integrated",
+  "name": "FlowUI Integrated",
+  "shortName": "flowui-integrated",
+  "sourceName": "FlowUIApp",
+  "preferNameDirectory": true,
+  "tags": {
+    "language": "C#",
+    "type": "project"
+  },
+  "guids": [
+    "edc6dace-7888-4da8-abfc-f34cccf86d3e"
+  ],
+  "symbols": {
+    "publisher": {
+      "type": "parameter",
+      "datatype": "text",
+      "defaultValue": "FlowUI Developer",
+      "replaces": "FlowUI Developer",
+      "description": "MSIX publisher common name (must match signing certificate when signing)."
+    }
+  }
+}

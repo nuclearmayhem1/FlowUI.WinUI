@@ -1,0 +1,26 @@
+# Normalize text files
+* text=auto
+
+# Source and configuration
+*.cs text eol=lf
+*.xaml text eol=lf
+*.csproj text eol=lf
+*.slnx text eol=lf
+*.props text eol=lf
+*.targets text eol=lf
+*.xml text eol=lf
+*.json text eol=lf
+*.md text eol=lf
+*.appxmanifest text eol=lf
+*.manifest text eol=lf
+
+# Windows scripts
+*.bat text eol=crlf
+*.cmd text eol=crlf
+
+# Binary assets
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.ico binary
+*.zip binary

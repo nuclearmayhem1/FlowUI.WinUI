@@ -1,0 +1,11 @@
+{
+  "profiles": {
+    "FlowUI.WinUI.Tests (Package)": {
+      "commandName": "MsixPackage",
+      "nativeDebugging": true
+    },
+    "FlowUI.WinUI.Tests (Unpackaged)": {
+      "commandName": "Project"
+    }
+  }
+}

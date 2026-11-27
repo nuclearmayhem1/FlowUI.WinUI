@@ -1,0 +1,78 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+	<!-- Framework configuration -->
+	<PropertyGroup>
+		<TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
+		<TargetPlatformMinVersion>10.0.17763.0</TargetPlatformMinVersion>
+
+		<RootNamespace>FlowUI.WinUI</RootNamespace>
+		<AssemblyName>FlowUI.WinUI</AssemblyName>
+
+		<UseWinUI>true</UseWinUI>
+		<DefineConstants>$(DefineConstants);DISABLE_XAML_GENERATED_MAIN</DefineConstants>
+		<WinUISDKReferences>false</WinUISDKReferences>
+		<AppendRuntimeIdentifierToOutputPath>false</AppendRuntimeIdentifierToOutputPath>
+
+		
+
+		<Nullable>enable</Nullable>
+		<ImplicitUsings>disable</ImplicitUsings>
+		<LangVersion>14.0</LangVersion>
+		<Platforms>AnyCPU;x64</Platforms>
+	</PropertyGroup>
+
+	<!-- Package configuration -->
+	<PropertyGroup>
+		<IsPackable>true</IsPackable>
+		<PackageId>FlowUI.WinUI</PackageId>
+		<Version>1.0.0</Version>
+
+		<Title>FlowUI for WinUI</Title>
+		<Authors>Kristian Veisetaune</Authors>
+		<Description>A declarative C# interface framework for WinUI 3, built around logical composition, reactive state, and structured presentation.</Description>
+
+		<PackageLicenseExpression>CC0-1.0</PackageLicenseExpression>
+		<PackageReadmeFile>README.md</PackageReadmeFile>
+		<PackageTags>FlowUI;WinUI;WinUI3;XAML;Declarative;Reactive;UI;Windows;CSharp</PackageTags>
+		<PackageRequireLicenseAcceptance>false</PackageRequireLicenseAcceptance>
+
+		<RepositoryType>git</RepositoryType>
+		<RepositoryUrl>https://github.com/nuclearmayhem1/FlowUI.WinUI</RepositoryUrl>
+		<PackageProjectUrl>https://github.com/nuclearmayhem1/FlowUI.WinUI</PackageProjectUrl>
+		<GeneratePackageOnBuild>false</GeneratePackageOnBuild>
+	</PropertyGroup>
+
+	<!-- Distribute application bootstrap through NuGet -->
+	<ItemGroup>
+		<None Update="Build\FlowUI.WinUI.targets"
+			  Pack="true"
+			  PackagePath="buildTransitive\FlowUI.WinUI.targets" />
+
+		<None Remove="App.xaml;App.xaml.cs" />
+
+		<None Include="App.xaml"
+			  Pack="true"
+			  PackagePath="buildTransitive\Bootstrap\App.xaml" />
+
+		<None Include="App.xaml.cs"
+			  Pack="true"
+			  PackagePath="buildTransitive\Bootstrap\App.xaml.cs" />
+	</ItemGroup>
+
+	<!-- Distribute package documentation -->
+	<ItemGroup>
+		<None Include="..\README.md"
+			  Pack="true"
+			  PackagePath="\" />
+	</ItemGroup>
+
+	<!-- Dependencies -->
+	<ItemGroup>
+		<PackageReference Include="Microsoft.Windows.SDK.BuildTools" Version="10.0.28000.2957" />
+		<PackageReference Include="Microsoft.WindowsAppSDK" Version="2.7.0" />
+	</ItemGroup>
+	<ItemGroup>
+	  <Folder Include="Build\" />
+	</ItemGroup>
+
+</Project>

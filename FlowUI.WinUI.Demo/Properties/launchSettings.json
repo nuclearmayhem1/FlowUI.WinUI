@@ -1,0 +1,10 @@
+{
+  "profiles": {
+    "FlowUI.WinUI.Demo (Package)": {
+      "commandName": "MsixPackage"
+    },
+    "FlowUI.WinUI.Demo (Unpackaged)": {
+      "commandName": "Project"
+    }
+  }
+}

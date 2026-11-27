@@ -1,0 +1,24 @@
+<Project>
+
+    <PropertyGroup Condition="'$(FlowUIStandalone)' == 'true'">
+        <DefineConstants>$(DefineConstants);DISABLE_XAML_GENERATED_MAIN</DefineConstants>
+
+        <_FlowUIBootstrapPath Condition="Exists('$(MSBuildThisFileDirectory)Bootstrap\App.xaml')">$(MSBuildThisFileDirectory)Bootstrap\</_FlowUIBootstrapPath>
+
+        <_FlowUIBootstrapPath Condition="'$(_FlowUIBootstrapPath)' == ''">$(MSBuildThisFileDirectory)..\</_FlowUIBootstrapPath>
+    </PropertyGroup>
+
+    <ItemGroup Condition="'$(FlowUIStandalone)' == 'true'">
+
+        <ApplicationDefinition Include="$(_FlowUIBootstrapPath)App.xaml">
+            <Link>App.xaml</Link>
+            <Generator>MSBuild:Compile</Generator>
+        </ApplicationDefinition>
+
+        <Compile Include="$(_FlowUIBootstrapPath)App.xaml.cs">
+            <Link>App.xaml.cs</Link>
+        </Compile>
+
+    </ItemGroup>
+
+</Project>

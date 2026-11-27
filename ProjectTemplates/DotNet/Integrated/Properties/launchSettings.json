@@ -1,0 +1,10 @@
+{
+  "profiles": {
+    "FlowUIApp (Package)": {
+      "commandName": "MsixPackage"
+    },
+    "FlowUIApp (Unpackaged)": {
+      "commandName": "Project"
+    }
+  }
+}
