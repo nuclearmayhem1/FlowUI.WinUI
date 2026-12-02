@@ -75,7 +75,7 @@ public abstract class UIElement : DynamicObject, INotifyPropertyChanged
 
     private List<NativeConfiguration>? _nativeConfigurations;
 
-    internal void AddNativeConfiguration<T>(
+    protected internal void AddNativeConfiguration<T>(
         Action<T> configure,
         params string[] properties)
     {

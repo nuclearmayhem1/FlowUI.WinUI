@@ -515,7 +515,7 @@ public static class FlowUIOmnibusTest
                     newControl.Text == "Reincarnated");
 
                 Check("Unmounted collection subscription removed",
-                    oldPanel.Children.Count == 1);
+                    oldPanel.Children.Count == 0);
 
                 Mount(root);
 
@@ -1452,7 +1452,7 @@ public static class FlowUIOmnibusTest
 
                 root.Add(new UIText("C"));
 
-                Check("Unmounted container unchanged", first.Children.Count == 2);
+                Check("Unmounted container unchanged", first.Children.Count == 0);
                 Check("Remaining container synchronized", second.Children.Count == 3);
 
                 UnmountNative(second);
@@ -4740,7 +4740,7 @@ public static class FlowUIOmnibusTest
                 first.Text.Value = "Unmounted";
                 scroll.Add(new UIText("New"));
                 Check("Scroll viewer unmount cleans property binding", remounted.Text == "Detached");
-                Check("Scroll viewer unmount cleans collection binding", panel.Children.Count == 1);
+                Check("Scroll viewer unmount cleans collection binding", panel.Children.Count == 0);
                 var fresh = MountNative<ScrollViewer>(scroll);
                 Check("Scroll viewer remount reflects current tree", string.Join(",", ((StackPanel)fresh.Content).Children.OfType<TextBlock>().Select(x => x.Text)) == "Unmounted,New");
                 UnmountNative(fresh);

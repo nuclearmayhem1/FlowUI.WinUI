@@ -37,6 +37,7 @@ public static class ComponentPipelineTest
 
             TestIdentity();
             TestPipeline();
+            TestInterfacePipeline();
             TestProperties();
             TestPropertyInfrastructure();
             TestReactivity();
@@ -44,6 +45,7 @@ public static class ComponentPipelineTest
             TestChildren();
             TestEligibility();
             TestCleanup();
+            TestNativeUnmount();
             TestRollback();
             TestThreadAffinity();
         }
@@ -358,6 +360,114 @@ public static class ComponentPipelineTest
         }
     }
 
+    private sealed class InterfaceProbe : FlowElement, IComponent
+    {
+        public UIProperty<string> Text { get; }
+
+        public List<string> Trace { get; } = new();
+
+        public ComponentContext<EventButton>? Context { get; private set; }
+
+        public int CleanupCount { get; private set; }
+        public int EventCount { get; private set; }
+
+        public bool FailConnect { get; set; }
+
+        public InterfaceProbe(string text = "Initial")
+        {
+            Text = Property(nameof(Text), text);
+        }
+
+        public InterfaceProbe Native(Action<EventButton> configure)
+        {
+            AddNativeConfiguration(configure);
+            return this;
+        }
+
+        private EventButton Create()
+        {
+            Trace.Add("Create");
+            return new();
+        }
+
+        private void Configure(ComponentContext<EventButton> context)
+        {
+            Trace.Add("Configure");
+
+            Context = context;
+
+            context.OnCleanup(() => CleanupCount++);
+            context.Bind(Text, (native, value) => native.Content = value);
+        }
+
+        private void Connect(ComponentContext<EventButton> context)
+        {
+            Trace.Add("Connect");
+
+            RoutedEventHandler handler = (_, _) => EventCount++;
+
+            context.Subscribe(
+                () => context.Native.Click += handler,
+                () => context.Native.Click -= handler);
+
+            if (FailConnect)
+                throw new InvalidOperationException("Connect");
+        }
+
+        FrameworkElement IComponent.RenderComponent()
+            => ComponentPipeline.Render(
+                this, Create, Configure, Connect);
+    }
+
+    private sealed class InterfaceContainerProbe : UIContainer, IComponent
+    {
+        public List<string> Trace { get; } = new();
+
+        public int CleanupCount { get; private set; }
+
+        public bool ChildrenReady { get; private set; }
+        public bool FailConnect { get; set; }
+
+        private ContentControl Create()
+        {
+            Trace.Add("Create");
+            return new();
+        }
+
+        private IChildHost CreateChildHost(ContentControl native)
+        {
+            Trace.Add("CreateChildHost");
+
+            var panel = new StackPanel();
+
+            native.Content = panel;
+
+            return ChildHost.Panel(panel);
+        }
+
+        private void Configure(ComponentContext<ContentControl> context)
+        {
+            Trace.Add("Configure");
+
+            ChildrenReady =
+                ((StackPanel)context.Native.Content).Children.Count > 0;
+
+            context.OnCleanup(() => CleanupCount++);
+        }
+
+        private void Connect(ComponentContext<ContentControl> context)
+        {
+            Trace.Add("Connect");
+
+            if (FailConnect)
+                throw new InvalidOperationException("Connect");
+        }
+
+        FrameworkElement IComponent.RenderComponent()
+            => ComponentPipeline.RenderContainer(
+                this, Create, CreateChildHost, Configure, Connect);
+    }
+
     // Identity
 
     private static void TestIdentity()
@@ -441,6 +551,316 @@ public static class ComponentPipelineTest
                 Check(container.ChildrenReady,
                     "Children synchronized before Configure");
             });
+        });
+    }
+
+    private static void TestInterfacePipeline()
+    {
+        Group("Interface component lifecycle", () =>
+        {
+            var probe = new InterfaceProbe();
+
+            probe.TemplateScope((EventButton native) =>
+            {
+                probe.Trace.Add("Scope");
+                native.Content = "Scope";
+            });
+
+            probe.Native(native =>
+            {
+                probe.Trace.Add("Native");
+                native.Content = "Native";
+            });
+
+            EventButton? previous = null;
+            ComponentContext<EventButton>? previousContext = null;
+
+            Mounted(probe, mount =>
+            {
+                var native = Native<EventButton>(mount);
+
+                previous = native;
+                previousContext = probe.Context;
+
+                Check(probe.Trace.SequenceEqual(new[]
+                {
+                "Create",
+                "Configure",
+                "Scope",
+                "Native",
+                "Connect"
+            }), "Interface component preserves pipeline ordering");
+
+                Check(Equals(native.Content, "Native"),
+                    "Interface component applies native configuration");
+
+                probe.Text.Value = "Updated";
+
+                Check(Equals(native.Content, "Updated"),
+                    "Interface component property binding remains active");
+
+                native.RaiseClick();
+
+                Check(probe.EventCount == 1,
+                    "Interface component receives native events");
+            });
+
+            Check(probe.CleanupCount == 1,
+                "Interface component cleanup executes once");
+
+            Check(Throws<ObjectDisposedException>(() =>
+                previousContext!.OnCleanup(() => { })),
+                "Interface component context disposed on unmount");
+
+            probe.Text.Value = "After unmount";
+
+            Check(Equals(previous!.Content, "Updated"),
+                "Interface component binding removed on unmount");
+
+            previous.RaiseClick();
+
+            Check(probe.EventCount == 1,
+                "Interface component event unsubscribed on unmount");
+
+            Mounted(probe, mount =>
+            {
+                var native = Native<EventButton>(mount);
+
+                Check(!ReferenceEquals(previous, native),
+                    "Interface component remount creates fresh native control");
+
+                Check(!ReferenceEquals(previousContext, probe.Context),
+                    "Interface component remount creates fresh context");
+
+                native.RaiseClick();
+
+                Check(probe.EventCount == 2,
+                    "Interface component remount restores event subscription");
+
+                previous.RaiseClick();
+
+                Check(probe.EventCount == 2,
+                    "Previous interface representation remains unsubscribed");
+            });
+
+            Check(probe.CleanupCount == 2,
+                "Interface component mounts have independent cleanup");
+        });
+        Group("Interface container lifecycle", () =>
+        {
+            var root = new InterfaceContainerProbe();
+
+            var first = new InterfaceProbe("First");
+            var second = new InterfaceProbe("Second");
+            var third = new InterfaceProbe("Third");
+
+            root.Add(first);
+            root.Add(second);
+
+            StackPanel? previous = null;
+
+            Mounted(root, mount =>
+            {
+                var panel = (StackPanel)Native<ContentControl>(mount).Content;
+
+                previous = panel;
+
+                string[] Order() => panel.Children
+                    .Cast<Button>()
+                    .Select(button => (string)button.Content)
+                    .ToArray();
+
+                Check(root.Trace.SequenceEqual(new[]
+                {
+            "Create",
+            "CreateChildHost",
+            "Configure",
+            "Connect"
+        }), "Interface container preserves pipeline ordering");
+
+                Check(root.ChildrenReady,
+                    "Interface container synchronizes children before Configure");
+
+                Check(Order().SequenceEqual(new[] { "First", "Second" }),
+                    "Interface container preserves initial child order");
+
+                root.Add(third);
+
+                Check(Order().SequenceEqual(new[] { "First", "Second", "Third" }),
+                    "Interface container synchronizes added children");
+
+                var thirdNative = panel.Children[2];
+
+                root.Children.Move(2, 0);
+
+                Check(Order().SequenceEqual(new[] { "Third", "First", "Second" }),
+                    "Interface container synchronizes child movement");
+
+                Check(ReferenceEquals(thirdNative, panel.Children[0]) &&
+                      third.CleanupCount == 0,
+                    "Interface container movement preserves native lifetime");
+
+                root.Remove(first);
+
+                Check(Order().SequenceEqual(new[] { "Third", "Second" }) &&
+                      first.CleanupCount == 1,
+                    "Interface container removes and cleans up children");
+
+                root.Children[0] = first;
+
+                Check(Order().SequenceEqual(new[] { "First", "Second" }) &&
+                      third.CleanupCount == 1,
+                    "Interface container synchronizes replacement");
+
+                root.Clear();
+
+                Check(panel.Children.Count == 0 &&
+                      first.CleanupCount == 2 &&
+                      second.CleanupCount == 1,
+                    "Interface container resets native children");
+
+                root.Add(first);
+                root.Add(second);
+
+                Check(Order().SequenceEqual(new[] { "First", "Second" }),
+                    "Interface container supports reinsertion");
+            });
+
+            Check(previous!.Children.Count == 0,
+                "Interface container detaches native children on unmount");
+
+            Check(root.CleanupCount == 1 &&
+                  first.CleanupCount == 3 &&
+                  second.CleanupCount == 2,
+                "Interface container cleans up all active lifetimes");
+
+            Check(root.Children.Count == 2 &&
+                  ReferenceEquals(first.Parent, root) &&
+                  ReferenceEquals(second.Parent, root),
+                "Interface container unmount preserves logical ownership");
+
+            Mounted(root, mount =>
+            {
+                var panel = (StackPanel)Native<ContentControl>(mount).Content;
+
+                Check(!ReferenceEquals(previous, panel) &&
+                      panel.Children.Count == 2,
+                    "Interface container remount reconstructs native hierarchy");
+
+                Check(previous.Children.Count == 0,
+                    "Interface container remount leaves previous host detached");
+            });
+
+            Check(root.CleanupCount == 2 &&
+                  first.CleanupCount == 4 &&
+                  second.CleanupCount == 3,
+                "Interface container remount has independent cleanup");
+        });
+        Group("Interface rendering rollback", () =>
+        {
+            var probe = new InterfaceProbe
+            {
+                FailConnect = true
+            };
+
+            Mounted(probe, mount =>
+            {
+                Check(((Border)mount).Child is InfoBar,
+                    "Interface component failure produces error representation");
+
+                Check(probe.CleanupCount == 1,
+                    "Interface component failure rolls back registered resources");
+
+                Check(Throws<ObjectDisposedException>(() =>
+                    probe.Context!.OnCleanup(() => { })),
+                    "Interface component rollback disposes context");
+
+                probe.Context!.Native.RaiseClick();
+
+                Check(probe.EventCount == 0,
+                    "Interface component rollback removes event subscription");
+            });
+
+            probe.FailConnect = false;
+
+            Mounted(probe, mount =>
+            {
+                Check(((Border)mount).Child is EventButton,
+                    "Interface component recovers after rendering failure");
+            });
+
+            var root = new InterfaceContainerProbe
+            {
+                FailConnect = true
+            };
+
+            var child = new InterfaceProbe();
+
+            root.Add(child);
+
+            Mounted(root, mount =>
+            {
+                Check(((Border)mount).Child is InfoBar,
+                    "Interface container failure produces error representation");
+
+                Check(root.CleanupCount == 1 &&
+                      child.CleanupCount == 1,
+                    "Interface container rollback cleans up parent and child");
+
+                Check(root.Children.Count == 1 &&
+                      ReferenceEquals(child.Parent, root),
+                    "Interface container rollback preserves logical ownership");
+            });
+
+            root.FailConnect = false;
+
+            Mounted(root, mount =>
+            {
+                var panel = (StackPanel)Native<ContentControl>(mount).Content;
+
+                Check(panel.Children.Count == 1 &&
+                      panel.Children[0] is EventButton,
+                    "Interface container recovers after rendering failure");
+            });
+        });
+
+        Group("Interface thread affinity", () =>
+        {
+            var probe = new InterfaceProbe();
+
+            Mounted(probe, _ =>
+            {
+                Check(Task.Run(() =>
+                    Throws<InvalidOperationException>(() =>
+                        probe.Text.Value = "Wrong thread"))
+                    .GetAwaiter().GetResult(),
+                    "Mounted interface component rejects cross-thread mutation");
+
+                Check(Task.Run(() =>
+                    Throws<InvalidOperationException>(() =>
+                        probe.Context!.OnCleanup(() => { })))
+                    .GetAwaiter().GetResult(),
+                    "Interface context rejects cross-thread registration");
+            });
+
+            Task.Run(() => probe.Text.Value = "Released")
+                .GetAwaiter().GetResult();
+
+            Check(probe.Text.Value == "Released",
+                "Interface component releases affinity after unmount");
+
+            var failed = new InterfaceProbe
+            {
+                FailConnect = true
+            };
+
+            Mounted(failed, _ => { });
+
+            Task.Run(() => failed.Text.Value = "Released")
+                .GetAwaiter().GetResult();
+
+            Check(failed.Text.Value == "Released",
+                "Interface component releases affinity after rendering failure");
         });
     }
 
@@ -1073,6 +1493,100 @@ public static class ComponentPipelineTest
             {
                 Check(root.IsMounted,
                     "Remount succeeds after cleanup failure");
+            });
+        });
+    }
+
+    private static void TestNativeUnmount()
+    {
+        Group("Native unmount detachment", () =>
+        {
+            var first = new Probe("First");
+            var second = new Probe("Second");
+            var inner = new ProbeContainer().Add(first);
+            var outer = new ProbeContainer().Add(inner).Add(second);
+
+            var mount = WinUIRenderer.Mount(outer);
+            var native = Native<ContentControl>(mount);
+            var panel = (StackPanel)native.Content;
+            var nested = (ContentControl)panel.Children[0];
+            var nestedPanel = (StackPanel)nested.Content;
+            var original = nestedPanel.Children[0];
+            var infrastructure = new TextBlock { Text = "Native infrastructure" };
+            panel.Children.Add(infrastructure);
+
+            try
+            {
+                Check(panel.Children.Count == 3 && nestedPanel.Children.Count == 1,
+                    "Native hierarchy populated before unmount");
+            }
+            finally
+            {
+                WinUIRenderer.Unmount(mount);
+            }
+
+            Check(panel.Children.Count == 1 &&
+                  ReferenceEquals(panel.Children[0], infrastructure),
+                "Unmount removes only renderer-managed children");
+            Check(nestedPanel.Children.Count == 0,
+                "Unmount detaches nested native children");
+            Check(ReferenceEquals(native.Content, panel) &&
+                  ReferenceEquals(nested.Content, nestedPanel),
+                "Unmount preserves native host infrastructure");
+            Check(outer.Children.Count == 2 && inner.Children.Count == 1 &&
+                  ReferenceEquals(outer.Children[0], inner) &&
+                  ReferenceEquals(outer.Children[1], second) &&
+                  ReferenceEquals(inner.Children[0], first),
+                "Unmount preserves logical composition and order");
+            Check(ReferenceEquals(inner.Parent, outer) &&
+                  ReferenceEquals(first.Parent, inner) &&
+                  ReferenceEquals(second.Parent, outer),
+                "Unmount preserves logical ownership");
+
+            Mounted(outer, remount =>
+            {
+                var fresh = (StackPanel)Native<ContentControl>(remount).Content;
+                Check(fresh.Children.Count == 2 &&
+                      fresh.Children[0] is ContentControl && fresh.Children[1] is Button,
+                    "Remount reconstructs native hierarchy in order");
+                var freshNested = (StackPanel)((ContentControl)fresh.Children[0]).Content;
+                Check(freshNested.Children.Count == 1 &&
+                      !ReferenceEquals(freshNested.Children[0], original),
+                    "Remount creates fresh nested representation");
+                Check(panel.Children.Count == 1 && nestedPanel.Children.Count == 0,
+                    "Remount leaves old native hosts detached");
+            });
+        });
+
+        Group("Native detachment after cleanup failure", () =>
+        {
+            var failing = new Probe
+            {
+                CleanupAction = () => throw new InvalidOperationException("Cleanup test")
+            };
+            var survivor = new Probe();
+            var root = new ProbeContainer().Add(failing).Add(survivor);
+            var mount = WinUIRenderer.Mount(root);
+            var panel = (StackPanel)Native<ContentControl>(mount).Content;
+
+            Check(panel.Children.Count == 2,
+                "Both native children present before failing cleanup");
+            Check(Throws<AggregateException>(() => WinUIRenderer.Unmount(mount)),
+                "Native detachment preserves cleanup error reporting");
+            Check(panel.Children.Count == 0,
+                "Failing child and sibling detached despite cleanup exception");
+            Check(failing.CleanupCount == 1 && survivor.CleanupCount == 1,
+                "Both child cleanup callbacks executed");
+            Check(root.Children.Count == 2 &&
+                  ReferenceEquals(failing.Parent, root) &&
+                  ReferenceEquals(survivor.Parent, root),
+                "Cleanup failure preserves logical ownership");
+
+            failing.CleanupAction = null;
+            Mounted(root, remount =>
+            {
+                Check(((StackPanel)Native<ContentControl>(remount).Content).Children.Count == 2,
+                    "Remount restores both children after cleanup failure");
             });
         });
     }

@@ -554,8 +554,12 @@ public static class WinUIRenderer
 
             representations.Clear();
 
-            ExecuteCleanup(controls.Select(control =>
-                (Action)(() => Cleanup(control))));
+            ExecuteCleanup(controls.SelectMany(control =>
+                new Action[]
+                {
+                    () => Cleanup(control),
+                    () => host.Remove(control)
+                }));
         });
 
         foreach (FlowElement child in container.Children)

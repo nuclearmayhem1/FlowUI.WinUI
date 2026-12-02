@@ -37,20 +37,6 @@ public abstract class Component<TComponent, TNative>
     { }
 
     FrameworkElement IComponent.RenderComponent()
-    {
-        var native = Create();
-
-        ArgumentNullException.ThrowIfNull(native);
-
-        var context = new ComponentContext<TNative>(this, native);
-
-        Configure(context);
-
-        ApplyTemplateScopes(native);
-        ApplyNativeConfigurations(native);
-
-        Connect(context);
-
-        return native;
-    }
+        => ComponentPipeline.Render(
+            this, Create, Configure, Connect);
 }

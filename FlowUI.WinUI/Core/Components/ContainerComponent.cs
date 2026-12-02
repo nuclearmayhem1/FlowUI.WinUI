@@ -47,26 +47,6 @@ public abstract class ContainerComponent<TComponent, TNative>
     { }
 
     FrameworkElement IComponent.RenderComponent()
-    {
-        var native = Create();
-
-        ArgumentNullException.ThrowIfNull(native);
-
-        var host = CreateChildHost(native);
-
-        ArgumentNullException.ThrowIfNull(host);
-
-        var context = new ComponentContext<TNative>(this, native);
-
-        WinUIRenderer.SyncChildren(this, native, host);
-
-        Configure(context);
-
-        ApplyTemplateScopes(native);
-        ApplyNativeConfigurations(native);
-
-        Connect(context);
-
-        return native;
-    }
+        => ComponentPipeline.RenderContainer(
+            this, Create, CreateChildHost, Configure, Connect);
 }

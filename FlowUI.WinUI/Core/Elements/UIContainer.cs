@@ -47,6 +47,18 @@ public class UIContainer : UIElement, IEnumerable<UIElement>
         Children = new(this);
     }
 
+    /// <summary>
+    /// Validates whether a child may be inserted into this container.
+    /// </summary>
+    /// <remarks>
+    /// Validation must be side-effect-free.
+    /// Throw an exception to reject the operation.
+    /// </remarks>
+    protected internal virtual void ValidateChild(
+        UIElement child,
+        UIElement? replacing = null)
+    { }
+
     protected override UIElement CreateClone()
         => new UIContainer();
 

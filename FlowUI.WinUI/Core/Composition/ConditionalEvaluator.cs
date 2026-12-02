@@ -9,6 +9,8 @@ public static class ConditionalEvaluator
     [ThreadStatic]
     private static bool _isEvaluating;
 
+    public static bool IsEvaluating => _isEvaluating;
+
     internal static void VerifyNotEvaluating()
     {
         if (_isEvaluating)

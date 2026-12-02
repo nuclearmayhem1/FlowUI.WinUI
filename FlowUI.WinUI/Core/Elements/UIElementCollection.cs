@@ -25,6 +25,7 @@ public class UIElementCollection : ObservableCollection<UIElement>
 
         ValidateOwnership(element);
         ValidateName(name, existing);
+        _owner.ValidateChild(element, existing);
 
         var previousName = element.Name;
         bool nameChanged = previousName != name;
@@ -411,6 +412,7 @@ public class UIElementCollection : ObservableCollection<UIElement>
 
         destination.ValidateOwnership(element, _owner);
         destination.ValidateName(element.Name);
+        destination._owner.ValidateChild(element);
 
         try
         {
@@ -441,6 +443,7 @@ public class UIElementCollection : ObservableCollection<UIElement>
     {
         ValidateOwnership(element);
         ValidateName(element.Name, replacing);
+        _owner.ValidateChild(element, replacing);
     }
 
     internal void ValidateOwnership(UIElement element, UIContainer? transferringFrom = null)

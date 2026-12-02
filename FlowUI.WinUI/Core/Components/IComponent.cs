@@ -2,7 +2,7 @@
 
 namespace FlowUI.WinUI.Core;
 
-internal interface IComponent
+public interface IComponent
 {
     FrameworkElement RenderComponent();
 }
