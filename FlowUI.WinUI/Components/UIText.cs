@@ -7,7 +7,7 @@ public class UIText : Component<UIText, TextBlock>
 {
     public UIProperty<string> Text { get; }
 
-    public UIText(string text, string? name = null) : base(name)
+    public UIText(string text = "", string? name = null) : base(name)
     {
         Text = Property(nameof(Text), text);
     }

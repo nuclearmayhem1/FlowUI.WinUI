@@ -25,7 +25,7 @@
 	<PropertyGroup>
 		<IsPackable>true</IsPackable>
 		<PackageId>FlowUI.WinUI</PackageId>
-		<Version>1.1.2</Version>
+		<Version>2.0.0</Version>
 
 		<Title>FlowUI for WinUI</Title>
 		<Authors>Kristian Veisetaune</Authors>
@@ -44,26 +44,18 @@
 
 	<!-- Distribute application bootstrap through NuGet -->
 	<ItemGroup>
-		<None Update="Build\FlowUI.WinUI.targets"
-			  Pack="true"
-			  PackagePath="buildTransitive\FlowUI.WinUI.targets" />
+		<None Update="Build\FlowUI.WinUI.targets" Pack="true" PackagePath="buildTransitive\FlowUI.WinUI.targets" />
 
 		<None Remove="App.xaml;App.xaml.cs" />
 
-		<None Include="App.xaml"
-			  Pack="true"
-			  PackagePath="buildTransitive\Bootstrap\App.xaml" />
+		<None Include="App.xaml" Pack="true" PackagePath="buildTransitive\Bootstrap\App.xaml" />
 
-		<None Include="App.xaml.cs"
-			  Pack="true"
-			  PackagePath="buildTransitive\Bootstrap\App.xaml.cs" />
+		<None Include="App.xaml.cs" Pack="true" PackagePath="buildTransitive\Bootstrap\App.xaml.cs" />
 	</ItemGroup>
 
 	<!-- Distribute package documentation -->
 	<ItemGroup>
-		<None Include="..\README.md"
-			  Pack="true"
-			  PackagePath="\" />
+		<None Include="..\README.md" Pack="true" PackagePath="\" />
 	</ItemGroup>
 
 	<!-- Dependencies -->
@@ -74,5 +66,7 @@
 	<ItemGroup>
 	  <Folder Include="Build\" />
 	</ItemGroup>
-
+	<ItemGroup>
+		<InternalsVisibleTo Include="FlowUI.WinUI.Tests" />
+	</ItemGroup>
 </Project>

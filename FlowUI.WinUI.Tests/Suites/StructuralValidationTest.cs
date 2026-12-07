@@ -120,7 +120,7 @@ public static class StructuralValidationTest
             StackPanel native)
             => ChildHost.Panel(native);
 
-        protected override void ValidateChild(
+        protected internal override void ValidateChild(
             FlowElement child,
             FlowElement? replacing = null)
         {
@@ -213,8 +213,8 @@ public static class StructuralValidationTest
             var rejected = new UIStack();
 
             var result = root
-                .Add(first)
-                .Add(second);
+                .With(first)
+                .With(second);
 
             Check(ReferenceEquals(result, root),
                 "Fluent composition preserves identity");
@@ -517,7 +517,7 @@ public static class StructuralValidationTest
             var second = new UIText("Second");
             var third = new UIText("Third");
 
-            root.Add(first).Add(second).Add(third);
+            root.With(first).With(second).With(third);
 
             root.Children.Move(2, 0);
 
@@ -687,7 +687,7 @@ public static class StructuralValidationTest
             var rejected = new UIStack { Name = "Rejected" };
             var last = new UIText("Last");
 
-            source.Add(first).Add(rejected).Add(last);
+            source.With(first).With(rejected).With(last);
 
             int sourceNotifications = 0;
             int destinationNotifications = 0;
@@ -813,11 +813,11 @@ public static class StructuralValidationTest
             var accepted = new UIText("Accepted");
             var rejected = new UIStack();
 
-            source.Add(accepted).Add(rejected);
+            source.With(accepted).With(rejected);
 
             var root = new UIStack()
-                .Add(source)
-                .Add(destination);
+                .With(source)
+                .With(destination);
 
             Mounted(root, mount =>
             {

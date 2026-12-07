@@ -11,28 +11,28 @@ public static class ReactivityView
         var message = new UIText("Original logical text");
 
         return new UIStack().Tag("Section")
-            .Add(new UIText("Reactivity").Tag("Heading"))
-            .Add(new UIText(
+            .With(new UIText("Reactivity").Tag("Heading"))
+            .With(new UIText(
                 "Multiple representations can observe the same state without manually synchronizing controls."
             ).Tag("Caption"))
-            .Add(new UIText("").Native(x =>
+            .With(new UIText("").Native(x =>
                 x.Text = $"Count: {count.Value}"))
-            .Add(new UIText("").Native(x =>
+            .With(new UIText("").Native(x =>
                 x.Text = $"Squared: {count.Value * count.Value}"))
-            .Add(new UIText("").Native(x =>
+            .With(new UIText("").Native(x =>
                 x.Text = count.Value % 2 == 0 ? "Even" : "Odd"))
-            .Add(new UIStack().Tag("Toolbar")
-                .Add(new UIButton("Decrease", () => count.Value--))
-                .Add(new UIButton("Increase", () => count.Value++))
-                .Add(new UIButton("Reset", () => count.Value = 0)))
-            .Add(new UIText("Logical properties").Tag("Heading"))
-            .Add(message)
-            .Add(new UIText("").Native(x =>
+            .With(new UIStack().Tag("Toolbar")
+                .With(new UIButton("Decrease", () => count.Value--))
+                .With(new UIButton("Increase", () => count.Value++))
+                .With(new UIButton("Reset", () => count.Value = 0)))
+            .With(new UIText("Logical properties").Tag("Heading"))
+            .With(message)
+            .With(new UIText("").Native(x =>
                 x.Text = $"Length: {message.Text.Value.Length}"))
-            .Add(new UIStack().Tag("Toolbar")
-                .Add(new UIButton("Change text", () =>
+            .With(new UIStack().Tag("Toolbar")
+                .With(new UIButton("Change text", () =>
                     message.Text.Value = "The logical property changed."))
-                .Add(new UIButton("Restore text", () =>
+                .With(new UIButton("Restore text", () =>
                     message.Text.Value = "Original logical text")));
     }
 }

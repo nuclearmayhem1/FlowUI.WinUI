@@ -1,4 +1,4 @@
-﻿using FlowUI.WinUI.Rendering;
+using FlowUI.WinUI.Rendering;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using System;
@@ -8,7 +8,7 @@ using System.Collections.Generic;
 
 namespace FlowUI.WinUI.Core;
 
-public sealed class UIWindow : DynamicObject
+public sealed partial class UIWindow : DynamicObject
 {
     public UIApplication? Application { get; internal set; }
 
@@ -24,6 +24,8 @@ public sealed class UIWindow : DynamicObject
             if (_name == value) return;
 
             ConditionalEvaluator.VerifyNotEvaluating();
+            Stylesheet.VerifyNotApplying();
+            UIElementCollection.VerifyNotApplyingReconciliation();
 
             Application?.ValidateName(value, this);
 
@@ -51,7 +53,8 @@ public sealed class UIWindow : DynamicObject
     {
         VerifyAccess();
         VerifyLifecycleIdle();
-
+        Stylesheet.VerifyNotApplying();
+        UIElementCollection.VerifyNotApplyingReconciliation();
         _lifecycleBusy = true;
 
         try
@@ -85,6 +88,7 @@ public sealed class UIWindow : DynamicObject
     private void SetRoot(UIContainer? value)
     {
         ConditionalEvaluator.VerifyNotEvaluating();
+        Stylesheet.VerifyNotApplying();
 
         if (ReferenceEquals(_root, value)) return;
 
@@ -92,15 +96,19 @@ public sealed class UIWindow : DynamicObject
             {
                 value.VerifySubtreeAccess();
 
-                if (value.Parent != null)
-                    throw new InvalidOperationException(
+            if (value.LogicalParent != null)
+                throw new InvalidOperationException(
                         "Window roots cannot belong to another container.");
 
                 if (value.OwningWindow != null)
                     throw new InvalidOperationException(
                         "Container already belongs to a window.");
 
-                if (value.IsRootMounted)
+            if (value.SubrootOwner != null)
+                throw new InvalidOperationException(
+                    "Component-owned roots must be released before window assignment.");
+
+            if (value.IsRootMounted)
                     throw new InvalidOperationException(
                         "Independently mounted containers must be unmounted before assignment.");
             }
@@ -174,6 +182,8 @@ public sealed class UIWindow : DynamicObject
         VerifyAccess();
         VerifyLifecycleIdle();
         ConditionalEvaluator.VerifyNotEvaluating();
+        Stylesheet.VerifyNotApplying();
+        UIElementCollection.VerifyNotApplyingReconciliation();
 
         ArgumentNullException.ThrowIfNull(stylesheet);
 
@@ -526,47 +536,42 @@ public sealed class UIWindow : DynamicObject
             throw new AggregateException(errors).Flatten();
     }
 
-    public UIElement? this[string name]
-    {
-        get
-        {
-            VerifyAccess();
-
-            return _root?[name];
-        }
-        set
-        {
-            VerifyAccess();
-
-            if (_root == null)
-                throw new InvalidOperationException(
-                    "Window does not have a content root.");
-
-            _root[name] = value;
-        }
-    }
-
-    public override bool TryGetMember(
-        GetMemberBinder binder,
-        out object? result)
+    private UIContainer RequireCompositionRoot()
     {
         VerifyAccess();
+        return _root ?? throw new InvalidOperationException("Window does not have a content root.");
+    }
 
-        result = _root?[binder.Name];
+    public dynamic? this[string name]
+    {
+        get => Get(name);
+        set => RequireCompositionRoot().SetNamed(name, (object?)value);
+    }
 
+    public UIElement? Get(string name)
+    {
+        VerifyAccess();
+        return _root?.Get(name);
+    }
+
+    public T? Get<T>(string name) where T : UIElement => Get(name) as T;
+
+    public override bool TryGetMember(GetMemberBinder binder, out object? result)
+    {
+        result = Get(binder.Name);
         return result != null;
     }
 
-    public override bool TrySetMember(
-        SetMemberBinder binder,
-        object? value)
+    public override bool TrySetMember(SetMemberBinder binder, object? value)
+        => RequireCompositionRoot().TrySetMember(binder, value);
+
+    public override bool TryInvokeMember(InvokeMemberBinder binder, object?[]? args, out object? result)
     {
-        VerifyAccess();
+        if (binder.CallInfo.ArgumentNames.Count == 0 && args != null &&
+            ((binder.Name == nameof(Add) && args.Length == 1) ||
+             (binder.Name == nameof(Insert) && args.Length == 2 && args[0] is int index)))
+            return RequireCompositionRoot().TryInvokeMember(binder, args, out result);
 
-        if (_root == null)
-            throw new InvalidOperationException(
-                "Window does not have a content root.");
-
-        return _root.TrySetMember(binder, value);
+        return base.TryInvokeMember(binder, args, out result);
     }
 }

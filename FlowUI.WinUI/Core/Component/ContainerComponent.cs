@@ -1,4 +1,4 @@
-﻿using FlowUI.WinUI.Rendering;
+using FlowUI.WinUI.Rendering;
 using Microsoft.UI.Xaml;
 using System;
 
@@ -18,12 +18,6 @@ public abstract class ContainerComponent<TComponent, TNative>
                 "Invalid component type declaration.");
     }
 
-    public new TComponent Add(UIElement element)
-    {
-        base.Add(element);
-
-        return (TComponent)this;
-    }
 
     public TComponent Native(
         Action<TNative> configure,

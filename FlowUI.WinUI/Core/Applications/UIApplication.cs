@@ -25,6 +25,8 @@ public sealed class UIApplication : DynamicObject, IEnumerable<UIWindow>
         VerifyAccess();
         VerifyLifecycleIdle();
         ConditionalEvaluator.VerifyNotEvaluating();
+        Stylesheet.VerifyNotApplying();
+        UIElementCollection.VerifyNotApplyingReconciliation();
 
         _lifecycleBusy = true;
 
@@ -100,6 +102,8 @@ public sealed class UIApplication : DynamicObject, IEnumerable<UIWindow>
         VerifyAccess();
         VerifyLifecycleIdle();
         ConditionalEvaluator.VerifyNotEvaluating();
+        Stylesheet.VerifyNotApplying();
+        UIElementCollection.VerifyNotApplyingReconciliation();
 
         ArgumentNullException.ThrowIfNull(stylesheet);
 
@@ -140,6 +144,8 @@ public sealed class UIApplication : DynamicObject, IEnumerable<UIWindow>
         VerifyAccess();
         VerifyLifecycleIdle();
         ConditionalEvaluator.VerifyNotEvaluating();
+        Stylesheet.VerifyNotApplying();
+        UIElementCollection.VerifyNotApplyingReconciliation();
 
         ValidateOwnership(window);
         ValidateName(window.Name);
@@ -160,6 +166,8 @@ public sealed class UIApplication : DynamicObject, IEnumerable<UIWindow>
         VerifyAccess();
         VerifyLifecycleIdle();
         ConditionalEvaluator.VerifyNotEvaluating();
+        Stylesheet.VerifyNotApplying();
+        UIElementCollection.VerifyNotApplyingReconciliation();
 
         if (!_windows.Contains(window)) return false;
 
@@ -188,6 +196,8 @@ public sealed class UIApplication : DynamicObject, IEnumerable<UIWindow>
         destination.VerifyLifecycleIdle();
 
         ConditionalEvaluator.VerifyNotEvaluating();
+        Stylesheet.VerifyNotApplying();
+        UIElementCollection.VerifyNotApplyingReconciliation();
 
         window.VerifyAccess();
         window.VerifyLifecycleIdle();
@@ -234,6 +244,8 @@ public sealed class UIApplication : DynamicObject, IEnumerable<UIWindow>
         VerifyAccess();
         VerifyLifecycleIdle();
         ConditionalEvaluator.VerifyNotEvaluating();
+        Stylesheet.VerifyNotApplying();
+        UIElementCollection.VerifyNotApplyingReconciliation();
 
         foreach (var window in _windows)
         {
@@ -271,6 +283,8 @@ public sealed class UIApplication : DynamicObject, IEnumerable<UIWindow>
         VerifyAccess();
         VerifyLifecycleIdle();
         ConditionalEvaluator.VerifyNotEvaluating();
+        Stylesheet.VerifyNotApplying();
+        UIElementCollection.VerifyNotApplyingReconciliation();
 
         ArgumentNullException.ThrowIfNull(window);
 

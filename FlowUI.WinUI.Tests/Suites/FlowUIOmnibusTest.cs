@@ -1134,6 +1134,311 @@ public static class FlowUIOmnibusTest
                 UnmountNative(control);
             }
 
+            Section("Inline native bindings");
+
+            {
+                var element = new UI<Slider>(
+                    "Slider",
+                    ("Position", x => x.Value, 25.0));
+
+                dynamic access = element;
+                UIProperty<double> position = access.Position;
+
+                Check("Inline binding exposes typed logical property",
+                    position.Value == 25);
+
+                var native = MountNative<Slider>(element);
+
+                Check("Inline binding initializes native property",
+                    native.Value == 25);
+
+                position.Value = 40;
+
+                Check("Inline binding logical to native",
+                    native.Value == 40);
+
+                native.Value = 60;
+
+                Check("Inline binding native to logical",
+                    position.Value == 60);
+
+                position.Value = 150;
+
+                Check("Inline binding reconciles native coercion",
+                    position.Value == native.Value &&
+                    native.Value == native.Maximum);
+
+                UnmountNative(native);
+
+                position.Value = 30;
+
+                Check("Inline binding releases logical subscription",
+                    native.Value == 100);
+
+                native.Value = 10;
+
+                Check("Inline binding releases native subscription",
+                    position.Value == 30);
+
+                var remounted = MountNative<Slider>(element);
+
+                Check("Inline binding preserves state on remount",
+                    remounted.Value == 30);
+
+                UnmountNative(remounted);
+            }
+
+            {
+                var element = new UI<TextBox>(
+                    "Input",
+                    ("Content", x => x.Text))
+                    .Native(x => x.Text = "Initial");
+
+                dynamic access = element;
+                UIProperty<string> content = access.Content;
+
+                var native = MountNative<TextBox>(element);
+
+                Check("Inline binding adopts configured native value",
+                    content.Value == "Initial");
+
+                native.Text = "Edited";
+
+                Check("Inline binding observes native text changes",
+                    content.Value == "Edited");
+
+                content.Value = "Assigned";
+
+                Check("Inline binding updates native text",
+                    native.Text == "Assigned");
+
+                UnmountNative(native);
+            }
+
+            {
+                var root = new UIStack(name: "Root")
+    {
+        new UIStack(name: "Settings")
+        {
+            new UI<Slider>("Slider",
+                ("Position", x => x.Value, 25.0),
+                ("Enabled", x => x.IsEnabled, false),
+                ("Description", x => x.Tag, "Volume"))
+        }
+    };
+
+                dynamic access = root;
+
+                UIProperty<double> position =
+                    access.Settings.Slider.Position;
+
+                UIProperty<bool> enabled =
+                    access.Settings.Slider.Enabled;
+
+                UIProperty<object> description =
+                    access.Settings.Slider.Description;
+
+                Check("Inline binding named tree access",
+                    position.Value == 25);
+
+                Check("Inline binding heterogeneous boolean property",
+                    !enabled.Value);
+
+                Check("Inline binding heterogeneous object property",
+                    Equals(description.Value, "Volume"));
+
+                var panel = MountNative<StackPanel>(root);
+                var native = (Slider)((StackPanel)panel.Children[0]).Children[0];
+
+                Check("Inline binding heterogeneous initialization",
+                    native.Value == 25 &&
+                    !native.IsEnabled &&
+                    Equals(native.Tag, "Volume"));
+
+                access.Settings.Slider.Position.Value = 50.0;
+                access.Settings.Slider.Enabled.Value = true;
+                access.Settings.Slider.Description.Value = "Updated";
+
+                Check("Inline binding modification through named tree",
+                    native.Value == 50 &&
+                    native.IsEnabled &&
+                    Equals(native.Tag, "Updated"));
+
+                native.Value = 75;
+                native.IsEnabled = false;
+                native.Tag = "Native";
+
+                Check("Inline binding heterogeneous native synchronization",
+                    position.Value == 75 &&
+                    !enabled.Value &&
+                    Equals(description.Value, "Native"));
+
+                UnmountNative(panel);
+            }
+
+            {
+                var first = new UI<Slider>(
+                    "First",
+                    ("Position", x => x.Value, 20.0),
+                    ("MaximumValue", x => x.Maximum, 20.0))
+                    .Native(x => x.Maximum = 10);
+
+                var second = new UI<Slider>(
+                    "Second",
+                    ("MaximumValue", x => x.Maximum, 20.0),
+                    ("Position", x => x.Value, 20.0))
+                    .Native(x => x.Maximum = 10);
+
+                dynamic firstAccess = first;
+                dynamic secondAccess = second;
+
+                UIProperty<double> firstPosition = firstAccess.Position;
+                UIProperty<double> secondPosition = secondAccess.Position;
+                UIProperty<double> maximum = secondAccess.MaximumValue;
+
+                var firstNative = MountNative<Slider>(first);
+                var secondNative = MountNative<Slider>(second);
+
+                var reference = new Slider { Maximum = 10 };
+
+                reference.Value = 20;
+                reference.Maximum = 20;
+
+                Check("Inline binding preserves native assignment semantics",
+                    firstNative.Value == reference.Value &&
+                    firstPosition.Value == reference.Value &&
+                    firstNative.Maximum == reference.Maximum);
+
+                Check("Inline binding declaration order respects native coercion",
+                    firstNative.Value == 20 &&
+                    firstPosition.Value == 20 &&
+                    firstNative.Maximum == 20);
+
+                Check("Inline binding reversed declaration order",
+                    secondNative.Value == 20 &&
+                    secondPosition.Value == 20 &&
+                    secondNative.Maximum == 20);
+
+                maximum.Value = 5;
+
+                Check("Inline binding logical cross-property coercion",
+                    secondNative.Maximum == 5 &&
+                    secondNative.Value == 5 &&
+                    secondPosition.Value == 5);
+
+                maximum.Value = 20;
+                secondPosition.Value = 15;
+
+                secondNative.Maximum = 8;
+
+                Check("Inline binding native cross-property coercion",
+                    maximum.Value == 8 &&
+                    secondPosition.Value == 8 &&
+                    secondNative.Value == 8);
+
+                UnmountNative(firstNative);
+                UnmountNative(secondNative);
+            }
+
+            {
+                var original = new UI<Slider>(
+                    "Original",
+                    ("Position", x => x.Value, 25.0));
+
+                dynamic originalAccess = original;
+                UIProperty<double> originalPosition = originalAccess.Position;
+
+                var originalNative = MountNative<Slider>(original);
+
+                originalNative.Value = 40;
+
+                var clone = original.Clone();
+
+                dynamic cloneAccess = clone;
+                UIProperty<double> clonePosition = cloneAccess.Position;
+
+                Check("Inline binding clone preserves current value",
+                    clonePosition.Value == 40);
+
+                Check("Inline binding clone independent property identity",
+                    !ReferenceEquals(originalPosition, clonePosition));
+
+                Check("Inline binding clone has no native lifetime",
+                    !clone.IsMounted);
+
+                var cloneNative = MountNative<Slider>(clone);
+
+                Check("Inline binding clone initializes current value",
+                    cloneNative.Value == 40);
+
+                clonePosition.Value = 60;
+
+                Check("Inline binding clone logical independence",
+                    originalPosition.Value == 40 &&
+                    originalNative.Value == 40 &&
+                    cloneNative.Value == 60);
+
+                originalNative.Value = 80;
+
+                Check("Inline binding clone native independence",
+                    originalPosition.Value == 80 &&
+                    clonePosition.Value == 60 &&
+                    cloneNative.Value == 60);
+
+                UnmountNative(originalNative);
+                UnmountNative(cloneNative);
+            }
+
+            {
+                var unspecified = new UI<CheckBox>(
+                    "Unspecified",
+                    ("Value", x => x.IsChecked))
+                    .Native(x =>
+                    {
+                        x.IsThreeState = true;
+                        x.IsChecked = true;
+                    });
+
+                var explicitNull = new UI<CheckBox>(
+                    "ExplicitNull",
+                    ("Value", x => x.IsChecked, null))
+                    .Native(x =>
+                    {
+                        x.IsThreeState = true;
+                        x.IsChecked = true;
+                    });
+
+                dynamic unspecifiedAccess = unspecified;
+                dynamic explicitNullAccess = explicitNull;
+
+                UIProperty<bool?> unspecifiedValue = unspecifiedAccess.Value;
+                UIProperty<bool?> explicitNullValue = explicitNullAccess.Value;
+
+                var unspecifiedNative = MountNative<CheckBox>(unspecified);
+                var explicitNullNative = MountNative<CheckBox>(explicitNull);
+
+                Check("Inline binding unspecified adopts configured value",
+                    unspecifiedValue.Value == true &&
+                    unspecifiedNative.IsChecked == true);
+
+                Check("Inline binding explicit null overrides configuration",
+                    explicitNullValue.Value == null &&
+                    explicitNullNative.IsChecked == null);
+
+                explicitNullValue.Value = false;
+
+                Check("Inline binding nullable logical synchronization",
+                    explicitNullNative.IsChecked == false);
+
+                explicitNullNative.IsChecked = null;
+
+                Check("Inline binding nullable native synchronization",
+                    explicitNullValue.Value == null);
+
+                UnmountNative(unspecifiedNative);
+                UnmountNative(explicitNullNative);
+            }
+
             // ========================================
             // NATIVE CUSTOMIZATION ISOLATION
             // ========================================
@@ -1727,7 +2032,7 @@ public static class FlowUIOmnibusTest
                     Math.Abs(insertedControl.Opacity - 0.8) < 0.0001);
 
                 var subtree = new UIStack()
-                    .Add(new UIText("Inserted subtree"));
+                    .With(new UIText("Inserted subtree"));
 
                 deep.Add(subtree);
 
@@ -1797,7 +2102,7 @@ public static class FlowUIOmnibusTest
                 // Scope isolation
 
                 var independent = new UIStack()
-                    .Add(new UIText("Independent"));
+                    .With(new UIText("Independent"));
 
                 var nativeIndependent = MountNative<StackPanel>(independent);
 
@@ -2119,7 +2424,7 @@ public static class FlowUIOmnibusTest
                 var child = new UIText("Initial")
                     .Native(x => childCalls++, nameof(UIText.Text));
 
-                var parent = new UIStack().Add(child);
+                var parent = new UIStack().With(child);
 
                 var native = MountNative<StackPanel>(parent);
 
@@ -2465,7 +2770,7 @@ public static class FlowUIOmnibusTest
                 var stack = new UIStack()
                     .Template(StackTemplates.Compact)
                     .Template(StackTemplates.Indented)
-                    .Add(new UIText("Heading")
+                    .With(new UIText("Heading")
                         .Template(TextTemplates.Heading));
 
                 var native = MountNative<StackPanel>(stack);
@@ -2507,8 +2812,8 @@ public static class FlowUIOmnibusTest
                 var root = new UIStack()
                     .TemplateScope(StackTemplates.Compact)
                     .TemplateScope(TextTemplates.Caption)
-                    .Add(new UIText("Inherited"))
-                    .Add(new UIText("Override")
+                    .With(new UIText("Inherited"))
+                    .With(new UIText("Override")
                         .Template(TextTemplates.Heading));
 
                 var native = MountNative<StackPanel>(root);
@@ -3021,7 +3326,7 @@ public static class FlowUIOmnibusTest
                         executions++;
                         x.FontSize = state.Value;
                     })
-                    .Add(new UIText("Scoped"));
+                    .With(new UIText("Scoped"));
 
                 var native = MountNative<StackPanel>(root);
                 var text = (TextBlock)native.Children[0];
@@ -3074,7 +3379,7 @@ public static class FlowUIOmnibusTest
                         x.FontSize = state.Value;
                     });
 
-                var root = new UIStack().Add(child);
+                var root = new UIStack().With(child);
 
                 var native = MountNative<StackPanel>(root);
                 var first = (TextBlock)native.Children[0];
@@ -3143,7 +3448,7 @@ public static class FlowUIOmnibusTest
                         x.FontSize = state.Value;
                     });
 
-                var root = new UIStack().Add(first);
+                var root = new UIStack().With(first);
 
                 var native = MountNative<StackPanel>(root);
                 var firstNative = (TextBlock)native.Children[0];
@@ -3192,8 +3497,8 @@ public static class FlowUIOmnibusTest
                     });
 
                 var root = new UIStack()
-                    .Add(first)
-                    .Add(new UIText("Second"));
+                    .With(first)
+                    .With(new UIText("Second"));
 
                 var native = MountNative<StackPanel>(root);
                 var firstNative = (TextBlock)native.Children[0];
@@ -3229,7 +3534,7 @@ public static class FlowUIOmnibusTest
                         x.FontSize = state.Value;
                     });
 
-                var root = new UIStack().Add(child);
+                var root = new UIStack().With(child);
 
                 var native = MountNative<StackPanel>(root);
 
@@ -3338,7 +3643,7 @@ public static class FlowUIOmnibusTest
                 var state = new UIState<bool>(false);
 
                 var root = new UIStack()
-                    .Add(new UIText("Conditional")
+                    .With(new UIText("Conditional")
                         .When(() => state.Value));
 
                 var native = MountNative<StackPanel>(root);
@@ -3430,7 +3735,7 @@ public static class FlowUIOmnibusTest
                 int executions = 0;
 
                 var root = new UIStack()
-                    .Add(new UIText("Child")
+                    .With(new UIText("Child")
                         .Native(x =>
                         {
                             executions++;
@@ -3672,8 +3977,8 @@ public static class FlowUIOmnibusTest
                 };
 
                 var root = new UIStack()
-                    .Add(text)
-                    .Add(button);
+                    .With(text)
+                    .With(button);
 
                 var native = MountNative<StackPanel>(root);
                 var textNative = (TextBlock)native.Children[0];
@@ -3898,9 +4203,9 @@ public static class FlowUIOmnibusTest
                 int executions = 0;
 
                 var root = new UIStack()
-                    .Add(new UIExpander("Outer")
-                        .Add(new UIStack()
-                            .Add(new UIText("Nested")
+                    .With(new UIExpander("Outer")
+                        .With(new UIStack()
+                            .With(new UIText("Nested")
                                 .Native(x =>
                                 {
                                     executions++;
@@ -4112,7 +4417,7 @@ public static class FlowUIOmnibusTest
             }
             Section("Conditional reentrancy");
             {
-                var root = new UIStack(); var a = new UIText("A"); root.Add(a); Mount(root);
+                var root = new UIStack(); var a = new UIText("A"); root.With(a); Mount(root);
                 ExpectException("Predicate structural mutation rejected", () => a.Predicate = () => { root.Add(new UIText("Ghost")); return true; });
                 ExpectException("Recursive invalidation rejected", () => a.Predicate = () => { root.InvalidateConditions(); return true; });
                 ExpectException("Constraint clear rejected", () => root.Constraint = (_,_,_) => { root.Clear(); return true; });
@@ -4120,7 +4425,7 @@ public static class FlowUIOmnibusTest
             }
             Section("Independent root ownership and conditional multiple mounts");
             {
-                var root = new UIStack(); var child = new UIText("Child"); root.Add(child);
+                var root = new UIStack(); var child = new UIText("Child"); root.With(child);
                 ExpectException("Parented mount rejected", () => WinUIRenderer.Mount(child));
                 var first = (Border)WinUIRenderer.Mount(root); var second = (Border)WinUIRenderer.Mount(root);
                 var destination = new UIStack();
@@ -4258,7 +4563,7 @@ public static class FlowUIOmnibusTest
                     .Template(key, x => { predicateCalls++; return x.Tags.Contains("Heading"); })
                     .Native(x => { order.Add("native"); x.MinWidth = reactive.Value; })
                     .Template(TextTemplates.Caption);
-                var root = new UIStack().TemplateScope((TextBlock x) => { order.Add("scope"); x.Opacity = state.Value / 100.0; }).Add(child);
+                var root = new UIStack().TemplateScope((TextBlock x) => { order.Add("scope"); x.Opacity = state.Value / 100.0; }).With(child);
                 Check("Conditional predicate deferred", predicateCalls == 0);
                 var panel = MountNative<StackPanel>(root);
                 var native = (TextBlock)panel.Children[0];
@@ -4298,7 +4603,7 @@ public static class FlowUIOmnibusTest
                 var nested = new UIStack().TemplateScope((TextBlock x) => x.FontSize = 25, static x => x.Name == "Special");
                 var heading = new UIText("Heading", "Special").Tag("Heading");
                 var plain = new UIText("Plain");
-                nested.Add(heading).Add(plain).Add(new UI<TextBlock>().Tag("Heading"));
+                nested.With(heading).With(plain).With(new UI<TextBlock>().Tag("Heading"));
                 root.Add(nested);
                 var panel = MountNative<StackPanel>(root);
                 var inner = (StackPanel)panel.Children[0];
@@ -4323,7 +4628,7 @@ public static class FlowUIOmnibusTest
                 UnmountNative(exactNative);
                 ExpectTypedException<ArgumentNullException>("Null scope predicate rejected", () => new UIStack().TemplateScope(TextTemplates.Heading, null!));
                 var structural = new UIStack().TemplateScope((TextBlock x) => x.FontSize = 28, static x => x.Parent is UIStack p && p.Children.Count == 2)
-                    .Add(new UIText("Visible")).Add(new UIText("Hidden").When(() => false));
+                    .With(new UIText("Visible")).With(new UIText("Hidden").When(() => false));
                 var structuralNative = MountNative<StackPanel>(structural);
                 Check("Scope sees all logical children including hidden", structuralNative.Children.Count == 1 && ((TextBlock)structuralNative.Children[0]).FontSize == 28);
                 UnmountNative(structuralNative);
@@ -4388,7 +4693,7 @@ public static class FlowUIOmnibusTest
                 Check("Convention data read-only", second.Data is ICollection<object> data && data.IsReadOnly);
                 Check("Convention collection read-only", stylesheet.Conventions is ICollection<Convention> conventions && conventions.IsReadOnly);
                 ExpectTypedException<ArgumentNullException>("Null supplementary data rejected", () => second.AddData(null!));
-                var root = new UIStack().Stylesheet(stylesheet).Add(new UIText("Plain")).Add(new UIText("Heading").Tag("Heading")).Add(new UIText("Both").Tag("Heading").Tag("Important"));
+                var root = new UIStack().Stylesheet(stylesheet).With(new UIText("Plain")).With(new UIText("Heading").Tag("Heading")).With(new UIText("Both").Tag("Heading").Tag("Important"));
                 var panel = MountNative<StackPanel>(root);
                 Check("Stylesheet origin styled", panel.Spacing == 4);
                 Check("Unconditional inline rule applied", ((TextBlock)panel.Children[0]).FontSize == 12);
@@ -4398,7 +4703,7 @@ public static class FlowUIOmnibusTest
                 Check("Dynamic child inherits stylesheet", ((TextBlock)panel.Children[3]).FontSize == 18);
                 root.Add(new UIText("Local").Tag("Heading").Template(TextTemplates.Caption));
                 Check("Local template overrides stylesheet", ((TextBlock)panel.Children[4]).FontSize == 12);
-                var other = MountNative<StackPanel>(new UIStack().Stylesheet(stylesheet).Add(new UIText("Other").Tag("Heading")));
+                var other = MountNative<StackPanel>(new UIStack().Stylesheet(stylesheet).With(new UIText("Other").Tag("Heading")));
                 Check("Stylesheet reusable", ((TextBlock)other.Children[0]).FontSize == 18);
                 Check("Application does not duplicate conventions", stylesheet.Conventions.Count == 4);
                 UnmountNative(other);
@@ -4427,10 +4732,309 @@ public static class FlowUIOmnibusTest
                 optional.Missing(); optional.Valid();
                 Check("Explicit opt-out accepted", !optional.ConventionsEnabled);
                 Check("Optional documentation retained", optional.Conventions.Count == 1 && optional.Conventions[0].Order == 2);
-                var optionalNative = MountNative<StackPanel>(new UIStack().Stylesheet(optional).Add(new UIText("Optional")));
+                var optionalNative = MountNative<StackPanel>(new UIStack().Stylesheet(optional).With(new UIText("Optional")));
                 Check("Undocumented rule still applies", ((TextBlock)optionalNative.Children[0]).FontSize == 18);
                 UnmountNative(optionalNative);
                 Check("Opt-out reflected in documentation", ConventionDocumentation.Generate(optional).Contains("Conventions enabled: False"));
+            }
+
+            Section("Logical and combined stylesheet configuration");
+
+            // Application ordering and retained matching
+            {
+                var order = new List<string>();
+                int matches = 0;
+
+                var sheet = new ConfigurationStylesheet();
+
+                sheet.Native<TextBlock>(x =>
+                {
+                    order.Add("Native 1");
+                    x.FontSize = 20;
+                });
+
+                sheet.Logical<UIText>(x =>
+                {
+                    order.Add("Logical 1");
+                    x.Text.Value = "Prepared";
+                });
+
+                sheet.Combined<UIText, TextBlock>(
+                    configure: x =>
+                    {
+                        order.Add("Logical 2");
+                        x.Text.Value = "Configured";
+                    },
+                    native: x =>
+                    {
+                        order.Add("Native 2");
+                        x.FontSize = 30;
+                    },
+                    predicate: x =>
+                    {
+                        matches++;
+                        return ((UIText)x).Text.Value == "Prepared";
+                    });
+
+                var text = new UIText("Original");
+                var root = new UIStack().Stylesheet(sheet).With(text);
+
+                var panel = MountNative<StackPanel>(root);
+                var native = (TextBlock)panel.Children[0];
+
+                Check("Logical configuration mutates actual component",
+                    text.Text.Value == "Configured");
+
+                Check("Initial native synchronization receives configured value",
+                    native.Text == "Configured");
+
+                Check("Combined rule retains original predicate match",
+                    matches == 1 && native.FontSize == 30);
+
+                Check("Logical and native phases preserve declaration order",
+                    order.SequenceEqual(new[]
+                    {
+            "Logical 1", "Logical 2",
+            "Native 1", "Native 2"
+                    }));
+
+                text.Text.Value = "Updated";
+
+                Check("Ordinary changes do not reevaluate stylesheet",
+                    matches == 1 && order.Count == 4 &&
+                    native.Text == "Updated");
+
+                UnmountNative(panel);
+
+                Check("Logical configuration persists after unmount",
+                    text.Text.Value == "Updated");
+
+                panel = MountNative<StackPanel>(root);
+
+                Check("Remount reapplies both configuration phases",
+                    matches == 2 && order.Count == 8 &&
+                    panel.Children[0] is TextBlock recreated &&
+                    recreated.Text == "Configured" &&
+                    recreated.FontSize == 30);
+
+                UnmountNative(panel);
+            }
+
+            // Assignable logical matching and exact native matching
+            {
+                var sheet = new ConfigurationStylesheet();
+
+                int logicalCalls = 0;
+                int nativeCalls = 0;
+
+                sheet.Logical<FlowUI.WinUI.Core.UIElement>(
+                    _ => logicalCalls++);
+
+                sheet.Native<FrameworkElement>(
+                    _ => nativeCalls++);
+
+                var root = new UIStack().Stylesheet(sheet)
+                    .With(new UIText("Text"))
+                    .With(new UIButton("Button"));
+
+                var panel = MountNative<StackPanel>(root);
+
+                Check("Logical rules match derived component types",
+                    logicalCalls == 3);
+
+                Check("Native rules preserve exact type matching",
+                    nativeCalls == 0);
+
+                UnmountNative(panel);
+            }
+
+            // Conditional recreation and nonreactive matching
+            {
+                var sheet = new ConfigurationStylesheet();
+
+                var enabled = new UIState<bool>(true);
+                bool visible = true;
+                int logicalCalls = 0;
+                int nativeCalls = 0;
+
+                sheet.Combined<UIText, TextBlock>(
+                    configure: _ => logicalCalls++,
+                    native: x =>
+                    {
+                        nativeCalls++;
+                        x.FontSize = 30;
+                    },
+                    predicate: _ => enabled.Value);
+
+                var text = new UIText("Conditional")
+                    .When(() => visible);
+
+                var root = new UIStack().Stylesheet(sheet).With(text);
+                var panel = MountNative<StackPanel>(root);
+
+                Check("Conditional stylesheet initially applied",
+                    logicalCalls == 1 && nativeCalls == 1);
+
+                enabled.Value = false;
+
+                Check("Stylesheet predicate remains nonreactive",
+                    logicalCalls == 1 && nativeCalls == 1 &&
+                    ((TextBlock)panel.Children[0]).FontSize == 30);
+
+                visible = false;
+                root.InvalidateConditions();
+
+                visible = true;
+                root.InvalidateConditions();
+
+                Check("Recreation evaluates current stylesheet predicate",
+                    panel.Children.Count == 1 &&
+                    panel.Children[0] is TextBlock recreated &&
+                    recreated.FontSize != 30 &&
+                    logicalCalls == 1 && nativeCalls == 1);
+
+                enabled.Value = true;
+                visible = false;
+                root.InvalidateConditions();
+
+                visible = true;
+                root.InvalidateConditions();
+
+                Check("Matching stylesheet reapplied on recreation",
+                    logicalCalls == 2 && nativeCalls == 2 &&
+                    ((TextBlock)panel.Children[0]).FontSize == 30);
+
+                UnmountNative(panel);
+            }
+
+            // Structural safeguards
+            {
+                var sheet = new ConfigurationStylesheet();
+
+                var root = new UIStack().Stylesheet(sheet);
+                var text = new UIText("Protected");
+                var candidate = new UIText("Candidate");
+
+                root.Add(text);
+
+                var independent = MountNative<TextBlock>(
+                    new UIText("Independent"));
+
+                var independentMount = testMounts[independent];
+
+                sheet.Logical<UIText>(x =>
+                {
+                    ExpectException("Stylesheet insertion rejected",
+                        () => root.Add(candidate));
+
+                    ExpectException("Stylesheet removal rejected",
+                        () => x.Remove());
+
+                    ExpectException("Stylesheet rename rejected",
+                        () => x.Name = "Changed");
+
+                    ExpectException("Stylesheet predicate mutation rejected",
+                        () => x.Predicate = () => false);
+
+                    ExpectException("Stylesheet constraint mutation rejected",
+                        () => root.Constraint = (_, _, _) => false);
+
+                    ExpectException("Stylesheet invalidation rejected",
+                        () => root.InvalidateConditions());
+
+                    ExpectException("Stylesheet direct evaluation rejected",
+                        () => ConditionalEvaluator.Evaluate(root));
+
+                    ExpectException("Stylesheet independent mounting rejected",
+                        () => WinUIRenderer.Mount(candidate));
+
+                    ExpectException("Stylesheet independent unmounting rejected",
+                        () => WinUIRenderer.Unmount(independentMount));
+
+                    x.Text.Value = "Allowed";
+                });
+
+                sheet.Native<TextBlock>(_ =>
+                {
+                    ExpectException("Native stylesheet structural mutation rejected",
+                        () => root.Clear());
+                });
+
+                var panel = MountNative<StackPanel>(root);
+
+                Check("Rejected mutations preserve logical structure",
+                    root.Children.Count == 1 &&
+                    text.Parent == root &&
+                    candidate.Parent == null &&
+                    text.Name == null &&
+                    text.Predicate == null &&
+                    root.Constraint == null);
+
+                Check("Ordinary logical configuration remains allowed",
+                    panel.Children[0] is TextBlock native &&
+                    native.Text == "Allowed");
+
+                Check("Rejected unmount preserves independent representation",
+                    independentMount.Child == independent);
+
+                UnmountNative(panel);
+                UnmountNative(independent);
+            }
+
+            // Failure recovery in both configuration phases
+            {
+                foreach (bool logicalFailure in new[] { true, false })
+                {
+                    var sheet = new ConfigurationStylesheet();
+                    bool fail = true;
+
+                    sheet.Combined<UIText, TextBlock>(
+                        configure: x =>
+                        {
+                            x.Text.Value = "Configured";
+
+                            if (fail && logicalFailure)
+                                throw new InvalidOperationException(
+                                    "Logical stylesheet failure.");
+                        },
+                        native: x =>
+                        {
+                            if (fail && !logicalFailure)
+                                throw new InvalidOperationException(
+                                    "Native stylesheet failure.");
+
+                            x.FontSize = 30;
+                        });
+
+                    var text = new UIText("Original");
+                    var root = new UIStack().Stylesheet(sheet).With(text);
+
+                    var panel = MountNative<StackPanel>(root);
+
+                    string phase = logicalFailure ? "Logical" : "Native";
+
+                    Check($"{phase} stylesheet failure produces error",
+                        panel.Children[0] is InfoBar);
+
+                    Check($"{phase} stylesheet failure retains logical changes",
+                        text.Text.Value == "Configured");
+
+                    fail = false;
+
+                    text.Remove();
+                    root.Add(text);
+
+                    Check($"{phase} stylesheet failure releases guard",
+                        text.Parent == root &&
+                        panel.Children.Count == 1);
+
+                    Check($"{phase} stylesheet failure permits recovery",
+                        panel.Children[0] is TextBlock recovered &&
+                        recovered.Text == "Configured" &&
+                        recovered.FontSize == 30);
+
+                    UnmountNative(panel);
+                }
             }
 
             Section("Window and application composition");
@@ -4680,8 +5284,19 @@ public static class FlowUIOmnibusTest
                 ExpectException("Window indexer rejects owned child", () => window["Heading"] = owned);
                 Check("Rejected window assignment preserves ownership", owned.Parent == other && owned.Name == "Original");
                 Check("Rejected window assignment preserves target", window["Heading"] == replacement);
-                ExpectTypedException<ArgumentNullException>("Window indexer rejects null", () => window["Heading"] = null);
-                Check("Null assignment preserves target", window["Heading"] == replacement);
+                window["Heading"] = null;
+
+                var materialized = window.Get("Heading");
+
+                Check("Window indexer materializes null",
+                    materialized != null &&
+                    materialized.GetType() == typeof(FlowUI.WinUI.Core.UIElement));
+
+                Check("Null assignment preserves structural position",
+                    materialized != null &&
+                    root.Children[0] == materialized &&
+                    root.Children.Count == 3 &&
+                    replacement.Parent == null);
             }
 
             Section("Scroll viewer integration");
@@ -4817,6 +5432,28 @@ public static class FlowUIOmnibusTest
 
         return report;
     }
+
+    private sealed class ConfigurationStylesheet : Stylesheet
+    {
+        public ConfigurationStylesheet() : base(false) { }
+
+        public void Logical<T>(Action<T> configure)
+            where T : FlowUI.WinUI.Core.UIElement
+            => Rule(configure);
+
+        public void Native<T>(Action<T> configure)
+            where T : FrameworkElement
+            => Rule(configure);
+
+        public void Combined<TComponent, TNative>(
+            Action<TComponent>? configure = null,
+            Action<TNative>? native = null,
+            Func<FlowUI.WinUI.Core.UIElement, bool>? predicate = null)
+            where TComponent : FlowUI.WinUI.Core.UIElement
+            where TNative : FrameworkElement
+            => Rule<TComponent, TNative>(configure, native, predicate);
+    }
+
     private sealed class SizedStylesheet : Stylesheet
     {
         public SizedStylesheet(double size) => Rule((TextBlock x) => x.FontSize = size, "Text size.");

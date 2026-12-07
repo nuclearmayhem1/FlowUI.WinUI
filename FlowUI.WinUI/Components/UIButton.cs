@@ -11,7 +11,7 @@ public class UIButton : Component<UIButton, Button>
 
     public Action? OnClick { get; set; }
 
-    public UIButton(string text, Action? onClick = null, string? name = null) : base(name)
+    public UIButton(string text = "", Action? onClick = null, string? name = null) : base(name)
     {
         Text = Property(nameof(Text), text);
         OnClick = onClick;

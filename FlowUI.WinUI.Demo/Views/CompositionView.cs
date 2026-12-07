@@ -17,38 +17,38 @@ public static class CompositionView
         namedContent.Add(new UIText("Original element", "Content"));
 
         var conditional = new UIStack()
-            .Add(new UIText("Conditional content")
+            .With(new UIText("Conditional content")
                 .When(() => visible.Value));
 
         return new UIStack().Tag("Section")
-            .Add(new UIText("Dynamic composition").Tag("Heading"))
-            .Add(new UIText(
+            .With(new UIText("Dynamic composition").Tag("Heading"))
+            .With(new UIText(
                 "Logical elements can be added, removed, replaced or conditionally represented."
             ).Tag("Caption"))
-            .Add(new UIText("Conditional representation"))
-            .Add(new UIButton("Toggle content", () =>
+            .With(new UIText("Conditional representation"))
+            .With(new UIButton("Toggle content", () =>
             {
                 visible.Value = !visible.Value;
                 conditional.InvalidateConditions();
             }))
-            .Add(conditional)
-            .Add(new UIText("Dynamic collections"))
-            .Add(new UIStack().Tag("Toolbar")
-                .Add(new UIButton("Add", () =>
+            .With(conditional)
+            .With(new UIText("Dynamic collections"))
+            .With(new UIStack().Tag("Toolbar")
+                .With(new UIButton("Add", () =>
                     items.Add(new UIText($"Item {nextId++}"))))
-                .Add(new UIButton("Remove last", () =>
+                .With(new UIButton("Remove last", () =>
                 {
                     if (items.Children.Count > 0)
                         items.Remove(items.Children[items.Children.Count - 1]);
                 }))
-                .Add(new UIButton("Clear", () => items.Clear())))
-            .Add(items)
-            .Add(new UIText("Collection constraints"))
-            .Add(new UIStack()
-                .Add(new UIText("This container has eligible children."))
+                .With(new UIButton("Clear", () => items.Clear())))
+            .With(items)
+            .With(new UIText("Collection constraints"))
+            .With(new UIStack()
+                .With(new UIText("This container has eligible children."))
                 .RequireAtLeast(1))
-            .Add(new UIText("Named element replacement"))
-            .Add(new UIButton("Replace named content", () =>
+            .With(new UIText("Named element replacement"))
+            .With(new UIButton("Replace named content", () =>
             {
                 alternate = !alternate;
 
@@ -57,6 +57,6 @@ public static class CompositionView
                 composition.Content = new UIText(
                     alternate ? "Replacement element" : "Original element");
             }))
-            .Add(namedContent);
+            .With(namedContent);
     }
 }

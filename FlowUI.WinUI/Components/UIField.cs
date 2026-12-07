@@ -1,40 +1,146 @@
-﻿using System;
+using System;
+using System.Collections.Generic;
+using FlowUI.WinUI.Core.Component;
+using FlowUI.WinUI.Core.Component.Field;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
 
 namespace FlowUI.WinUI.Core;
 
-public class UIField : UIElement
+public class UIField : Component<UIField, ContentControl>
 {
-    private object? _value;
-    public object? Value
-    {
-        get => _value;
-        set
-        {
-            if (Equals(_value, value)) return;
-            _value = value;
-            OnPropertyChanged();
-        }
-    }
+    public Type ValueType { get; }
+    public ExpressionParameters Parameters { get; }
+    public FieldImplementation? Implementation { get; }
+    private readonly PreparedFieldImplementation? _prepared;
+    private readonly UIProperty<object?> _value;
+    private readonly UIProperty<bool> _canEdit;
+    private UIElement? _presentation;
+    private ComponentContext<ContentControl>? _context;
+    private List<Action>? _synchronizers;
+    private object? _generation;
 
-    private bool _isReadOnly = true;
-    public bool IsReadOnly
-    {
-        get => _isReadOnly;
-        set
-        {
-            if (_isReadOnly == value) return;
-            _isReadOnly = value;
-            OnPropertyChanged();
-        }
-    }
-
+    public object? Value { get => _value.Value; set => _value.Value = value; }
+    public bool CanEdit { get => _canEdit.Value; set => _canEdit.Value = value; }
     public Action<object?>? OnEdited { get; set; }
+
+    public UIField() : this(typeof(object), null, null, null, null, true, true) { }
+    public UIField(object value, string? name = null, FieldImplementation? implementation = null)
+        : this(value?.GetType() ?? throw new ArgumentNullException(nameof(value)), value, name, implementation) { }
+    public UIField(Type valueType, object? value, string? name = null, FieldImplementation? implementation = null)
+        : this(valueType, value, name, implementation, null, true, false) { }
+
+    internal UIField(Type valueType, object? value, string? name, FieldImplementation? implementation,
+        ExpressionParameters? parameters, bool canEdit = true, bool placeholder = false) : base(name)
+    {
+        ArgumentNullException.ThrowIfNull(valueType);
+        ValueType = valueType;
+        Parameters = parameters ?? ExpressionParameters.Empty;
+        Implementation = implementation;
+        // Collection-valued fields retain their logical value until the collection integration batch.
+        if (!placeholder && (implementation != null || !IsCollectionType(valueType)))
+            _prepared = FieldImplementationPipeline.Prepare(valueType, implementation, Parameters);
+        _value = Property<object?>(nameof(Value), value, validate: AcceptsValue,
+            coerce: v => _prepared == null ? v : FieldImplementationPipeline.Coerce(_prepared, v),
+            onChanged: _ => Synchronize());
+        _canEdit = Property(nameof(CanEdit), canEdit, onChanged: _ => Rebuild());
+        Rebuild();
+    }
+
+    private static bool IsCollectionType(Type type) => type != typeof(string) &&
+        typeof(System.Collections.IEnumerable).IsAssignableFrom(type);
+
+    private bool AcceptsValue(object? value)
+    {
+        var underlying = Nullable.GetUnderlyingType(ValueType);
+        return value == null ? !ValueType.IsValueType || underlying != null : (underlying ?? ValueType).IsInstanceOfType(value);
+    }
+
+    internal void NotifyValueChanged() => _value.NotifyValueChanged();
 
     public void SetFromUI(object? value)
     {
-        if (IsReadOnly || Equals(Value, value)) return;
-
+        VerifyAccess();
+        if (!CanEdit || !AcceptsValue(value)) return;
+        var previous = Value;
         Value = value;
-        OnEdited?.Invoke(value);
+        var committed = Value;
+        if (!Equals(previous, committed)) OnEdited?.Invoke(committed);
     }
+
+    private void Synchronize()
+    {
+        var callbacks = _synchronizers;
+        if (callbacks == null) return;
+        foreach (var callback in callbacks.ToArray())
+        {
+            if (!ReferenceEquals(callbacks, _synchronizers)) break;
+            callback();
+        }
+    }
+
+    private void Rebuild()
+    {
+        if (_prepared == null) return;
+        _generation = null;
+        _synchronizers = null;
+        if (_presentation != null)
+        {
+            if (_context != null)
+            {
+                _context.Native.Content = null;
+                _context.UnmountSubroot(_presentation);
+            }
+            ReleaseSubroot(_presentation);
+            _presentation = null;
+        }
+        var generation = new object();
+        var callbacks = new List<Action>();
+        var editable = CanEdit;
+        _generation = generation;
+        try
+        {
+            var presentation = FieldImplementationPipeline.Execute(_prepared, () => Value,
+                () => ReferenceEquals(_generation, generation) && editable && CanEdit,
+                v => { if (ReferenceEquals(_generation, generation)) SetFromUI(v); }, Parameters, callbacks.Add);
+            AcquireSubroot(presentation);
+            _presentation = presentation;
+            _synchronizers = callbacks;
+        }
+        catch (Exception error) when (!LogicalContractException.IsPresent(error) && error is not AggregateException)
+        {
+            _generation = null;
+            var presentation = LogicalErrorPolicy.Resolve("Field representation failed", error);
+            if (presentation != null) { AcquireSubroot(presentation); _presentation = presentation; }
+        }
+        MountPresentation();
+    }
+
+    private void MountPresentation()
+    {
+        if (_context == null || _presentation == null) return;
+        var native = _context.MountSubroot(_presentation);
+        try { _context.Native.Content = native; }
+        catch { _context.UnmountSubroot(_presentation); throw; }
+    }
+
+    protected override ContentControl Create() => new()
+    {
+        Padding = new Thickness(0), BorderThickness = new Thickness(0),
+        HorizontalContentAlignment = HorizontalAlignment.Stretch,
+        VerticalContentAlignment = VerticalAlignment.Stretch
+    };
+
+    protected override void Configure(ComponentContext<ContentControl> context)
+    {
+        _context = context;
+        context.OnCleanup(() =>
+        {
+            if (ReferenceEquals(_context, context)) _context = null;
+            context.Native.Content = null;
+        });
+        MountPresentation();
+    }
+
+    protected override UIElement CreateClone() => new UIField(ValueType, Value, null, Implementation, Parameters, CanEdit, _prepared == null && ValueType == typeof(object)) { OnEdited = OnEdited };
 }

@@ -22,9 +22,40 @@ public sealed class DashboardStylesheet : Stylesheet
         }, static x => x.Parent == null,
             "Provide breathing room around the dashboard.");
 
-        Rule(StackTemplates.Inline,
-            static x => x.Tags.Contains("Toolbar"),
-            "Arrange related controls horizontally.");
+        Rule<StackPanel>(x =>
+        {
+            x.Spacing = 8;
+            x.Padding = new Thickness(12);
+            x.CornerRadius = new CornerRadius(8);
+            x.BorderThickness = new Thickness(1);
+            x.BorderBrush = new SolidColorBrush(
+                ColorHelper.FromArgb(64, 128, 128, 128));
+            x.Background = new SolidColorBrush(
+                ColorHelper.FromArgb(16, 128, 128, 128));
+        }, static x => x.Tags.Contains("TestControls"),
+            "Group test execution controls.");
+
+        Rule<Grid>(x =>
+        {
+            x.RowSpacing = 8;
+            x.ColumnSpacing = 8;
+            x.HorizontalAlignment = HorizontalAlignment.Stretch;
+        }, "Space test suite buttons evenly.");
+
+        Rule<Button>(x =>
+        {
+            x.HorizontalAlignment = HorizontalAlignment.Stretch;
+            x.HorizontalContentAlignment = HorizontalAlignment.Center;
+            x.MinHeight = 36;
+            x.CornerRadius = new CornerRadius(6);
+        }, "Provide consistent button dimensions.");
+
+        Rule<Button>(x =>
+        {
+            x.Style = (Style)Application.Current.Resources["AccentButtonStyle"];
+            x.MinHeight = 40;
+        }, static x => x.Tags.Contains("RunAll"),
+            "Emphasize complete verification.");
 
         Rule(TextTemplates.Heading,
             static x => x.Tags.Contains("Heading"),

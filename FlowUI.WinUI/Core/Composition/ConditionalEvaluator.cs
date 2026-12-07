@@ -6,32 +6,96 @@ namespace FlowUI.WinUI.Core;
 public static class ConditionalEvaluator
 {
 
-    [ThreadStatic]
-    private static bool _isEvaluating;
+    private enum EvaluationPhase
+    {
+        Evaluating,
+        RollingBack,
+        Publishing
+    }
 
-    public static bool IsEvaluating => _isEvaluating;
+    private sealed class EvaluationFrame
+    {
+        public UIElement Root { get; }
+        public EvaluationPhase Phase { get; set; }
+
+        public EvaluationFrame(UIElement root)
+        {
+            Root = root;
+            Phase = EvaluationPhase.Evaluating;
+        }
+    }
+
+    [ThreadStatic]
+    private static Stack<EvaluationFrame>? _evaluations;
+
+    public static bool IsEvaluating
+        => _evaluations?.Count > 0;
 
     internal static void VerifyNotEvaluating()
     {
-        if (_isEvaluating)
-            throw new InvalidOperationException(
+        if (IsEvaluating)
+            throw new LogicalContractException(
                 "Structural mutations during conditional evaluation are not supported.");
     }
 
     public static bool Evaluate(UIElement element)
         => Evaluate(element, null);
 
-    internal static bool Evaluate(UIElement element, Action? rollback, Action? commit = null)
+    internal static bool Evaluate(
+        UIElement element,
+        Action? rollback,
+        Action? commit = null,
+        UIElement? subrootAuthority = null)
     {
-        if (_isEvaluating)
-        {
-            rollback?.Invoke();
+        Stylesheet.VerifyNotApplying();
+        UIElementCollection.VerifyNotApplyingReconciliation();
 
-            throw new InvalidOperationException(
-                "Reentrant conditional evaluation is not supported.");
+        var root = element.GetRoot();
+
+        bool authorizedSubroot =
+            subrootAuthority != null &&
+            ReferenceEquals(element, root) &&
+            ReferenceEquals(root.SubrootOwner, subrootAuthority);
+
+        var evaluations = _evaluations ??= new();
+
+        bool permitted = evaluations.Count == 0;
+
+        if (!permitted && authorizedSubroot)
+        {
+            permitted = true;
+
+            foreach (var active in evaluations)
+            {
+                if (active.Phase != EvaluationPhase.Publishing ||
+                    ReferenceEquals(active.Root, root))
+                {
+                    permitted = false;
+                    break;
+                }
+            }
         }
 
-        _isEvaluating = true;
+        if (!permitted)
+        {
+            var error = new LogicalContractException(
+                "Reentrant conditional evaluation is not supported.");
+
+            try
+            {
+                rollback?.Invoke();
+            }
+            catch (Exception rollbackError)
+            {
+                throw new AggregateException(
+                    error, rollbackError).Flatten();
+            }
+
+            throw error;
+        }
+
+        var frame = new EvaluationFrame(root);
+        evaluations.Push(frame);
 
         try
         {
@@ -43,18 +107,29 @@ public static class ConditionalEvaluator
             {
                 result = EvaluateRecursive(element, changes);
             }
-            catch
+            catch (Exception evaluationError)
             {
+                frame.Phase = EvaluationPhase.RollingBack;
                 for (int i = changes.Count - 1; i >= 0; i--)
                 {
                     var change = changes[i];
                     change.Element.SetEligibility(change.Previous);
                 }
 
-                rollback?.Invoke();
+                try
+                {
+                    rollback?.Invoke();
+                }
+                catch (Exception rollbackError)
+                {
+                    throw new AggregateException(
+                        evaluationError, rollbackError).Flatten();
+                }
 
                 throw;
             }
+
+            frame.Phase = EvaluationPhase.Publishing;
 
             List<Exception>? errors = null;
 
@@ -86,7 +161,7 @@ public static class ConditionalEvaluator
         }
         finally
         {
-            _isEvaluating = false;
+            evaluations.Pop();
         }
     }
 

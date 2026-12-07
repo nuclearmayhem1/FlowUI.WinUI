@@ -7,7 +7,7 @@ public sealed class TestText : Component<TestText, TextBlock>
 {
     public UIProperty<string> Text { get; }
 
-    public TestText(string text, string? name = null) : base(name)
+    public TestText(string text = "", string? name = null) : base(name)
     {
         Text = Property(nameof(Text), text);
     }

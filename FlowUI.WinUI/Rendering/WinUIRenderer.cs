@@ -14,6 +14,7 @@ using System.Text;
 using System.Threading.Tasks;
 using Microsoft.UI.Dispatching;
 using FlowElement = FlowUI.WinUI.Core.UIElement;
+using UIElementCollection = FlowUI.WinUI.Core.UIElementCollection;
 
 namespace FlowUI.WinUI.Rendering;
 
@@ -35,26 +36,35 @@ public static class WinUIRenderer
 
     private static void DeferDelete(FlowElement element)
     {
-        var parent = element.Parent;
+        var parent = element.LogicalParent;
         var version = element.OwnershipVersion;
 
         if (parent == null) return;
+
+        var owner = parent.SubrootOwner;
+        var parentVersion = parent.OwnershipVersion;
 
         var dispatcher = DispatcherQueue.GetForCurrentThread();
 
         if (dispatcher == null || !dispatcher.TryEnqueue(() =>
         {
-            if (!ReferenceEquals(element.Parent, parent) ||
-                element.OwnershipVersion != version)
+            if (!ReferenceEquals(element.LogicalParent, parent) ||
+                element.OwnershipVersion != version ||
+                !ReferenceEquals(parent.SubrootOwner, owner) ||
+                parent.OwnershipVersion != parentVersion)
                 return;
 
             try
             {
-                element.Remove();
+                if (owner != null)
+                    owner.RequestSubrootDeferredDelete(parent, element);
+                else
+                    element.Remove();
             }
             catch (Exception ex)
             {
-                Debug.WriteLine($"Deferred deletion encountered an error: {ex}");
+                Debug.WriteLine(
+                    $"Deferred deletion encountered an error: {ex}");
             }
         }))
         {
@@ -154,24 +164,41 @@ public static class WinUIRenderer
     }
 
     public static FrameworkElement Mount(FlowElement element)
-        => MountCore(element, null);
+        => MountCore(element, null, null);
 
     internal static FrameworkElement MountWindowRoot(
         UIContainer element,
         UIWindow window)
-        => MountCore(element, window);
+        => MountCore(element, window, null);
+
+    internal static FrameworkElement MountSubroot(
+    FlowElement element,
+    FlowElement owner)
+    => MountCore(element, null, owner);
 
     private static FrameworkElement MountCore(
         FlowElement element,
-        UIWindow? window)
+        UIWindow? window,
+        FlowElement? subrootAuthority)
     {
+        Stylesheet.VerifyNotApplying();
+        UIElementCollection.VerifyNotApplyingReconciliation();
+
         element.VerifySubtreeAccess();
 
         if (!ReferenceEquals(element.OwningWindow, window))
             throw new InvalidOperationException(
                 "Window-owned roots must be mounted by their owning window.");
 
-        if (element.Parent != null)
+        if (!ReferenceEquals(element.SubrootOwner, subrootAuthority))
+            throw new InvalidOperationException(
+                "Owned subroots must be mounted by their owning component.");
+
+        if (subrootAuthority != null && element.IsRootMounted)
+            throw new InvalidOperationException(
+                "The subroot is already mounted.");
+
+        if (element.LogicalParent != null)
             throw new InvalidOperationException(
                 "Only parentless FlowUI elements can be mounted independently.");
 
@@ -179,16 +206,33 @@ public static class WinUIRenderer
             throw new InvalidOperationException(
                 "FlowUI must be mounted on a UI thread.");
 
-        ConditionalEvaluator.Evaluate(element);
-
         var host = new Border();
 
         FrameworkElement? representation = null;
 
+        bool disposed = false;
+        bool synchronizing = false;
+        bool synchronizationPending = false;
+
         element.AcquireRootMount();
 
-        void SyncEligibility()
+        try
         {
+            ConditionalEvaluator.Evaluate(
+                element,
+                rollback: null,
+                subrootAuthority: subrootAuthority);
+        }
+        catch
+        {
+            element.ReleaseRootMount();
+            throw;
+        }
+
+        void SyncEligibilityCore()
+        {
+            if (disposed) return;
+
             if (element.IsEligible)
             {
                 if (representation != null) return;
@@ -197,18 +241,27 @@ public static class WinUIRenderer
 
                 if (control == null) return;
 
+                if (disposed || !element.IsEligible)
+                {
+                    Cleanup(control);
+                    return;
+                }
+
+                representation = control;
+
                 try
                 {
                     host.Child = control;
-                    representation = control;
                 }
                 catch (Exception ex)
                 {
+                    representation = null;
+
                     ExecuteCleanup(new Action[]
                     {
-                    () => throw ex,
-                    () => host.Child = null,
-                    () => Cleanup(control)
+                () => throw ex,
+                () => host.Child = null,
+                () => Cleanup(control)
                     });
                 }
             }
@@ -221,9 +274,38 @@ public static class WinUIRenderer
 
                 ExecuteCleanup(new Action[]
                 {
-                () => Cleanup(control),
-                () => host.Child = null
+            () => Cleanup(control),
+            () => host.Child = null
                 });
+            }
+        }
+
+        void SyncEligibility()
+        {
+            if (disposed) return;
+
+            if (synchronizing)
+            {
+                synchronizationPending = true;
+                return;
+            }
+
+            synchronizing = true;
+
+            try
+            {
+                do
+                {
+                    synchronizationPending = false;
+
+                    SyncEligibilityCore();
+                }
+                while (!disposed && synchronizationPending);
+            }
+            finally
+            {
+                synchronizing = false;
+                synchronizationPending = false;
             }
         }
 
@@ -236,18 +318,37 @@ public static class WinUIRenderer
         element.PropertyChanged += handler;
 
         RegisterCleanup(host, () =>
-            element.PropertyChanged -= handler);
+        {
+            disposed = true;
+            element.PropertyChanged -= handler;
+        });
 
         RegisterCleanup(host, () =>
         {
             var control = representation;
             representation = null;
 
-            if (control != null)
-                Cleanup(control);
+            ExecuteCleanup(new Action[]
+            {
+                () =>
+                {
+                    if (control != null)
+                        Cleanup(control);
+                },
+                () => host.Child = null
+            });
         });
 
         RegisterCleanup(host, element.ReleaseRootMount);
+
+        if (subrootAuthority != null)
+        {
+            _subrootHosts ??= new(ReferenceEqualityComparer.Instance);
+
+            _subrootHosts.Add(host, subrootAuthority);
+
+            RegisterCleanup(host, () => _subrootHosts.Remove(host));
+        }
 
         try
         {
@@ -272,13 +373,50 @@ public static class WinUIRenderer
     }
 
     public static void Unmount(FrameworkElement control)
+        => UnmountCore(control, null);
+
+    internal static void UnmountSubroot(
+        FrameworkElement control,
+        FlowElement owner,
+        bool automatic = false)
+        => UnmountCore(control, owner, automatic);
+
+    private static void UnmountCore(
+        FrameworkElement control,
+        FlowElement? subrootAuthority,
+        bool automatic = false)
     {
+        if (!automatic)
+        {
+            Stylesheet.VerifyNotApplying();
+            UIElementCollection.VerifyNotApplyingReconciliation();
+        }
+
         if (!control.DispatcherQueue.HasThreadAccess)
             throw new InvalidOperationException(
                 "FlowUI must be unmounted on its owning UI thread.");
 
+        if (_subrootHosts != null &&
+            _subrootHosts.TryGetValue(control, out var owner))
+        {
+            if (!ReferenceEquals(owner, subrootAuthority))
+                throw new InvalidOperationException(
+                    "Owned subroots must be unmounted by their owning component.");
+        }
+        else if (subrootAuthority != null)
+        {
+            if (_cleanup.ContainsKey(control))
+                throw new InvalidOperationException(
+                    "The presentation does not belong to this component.");
+
+            return;
+        }
+
         Cleanup(control);
     }
+
+    [ThreadStatic]
+    private static Dictionary<FrameworkElement, FlowElement>? _subrootHosts;
 
     [ThreadStatic]
     private static List<FrameworkElement>? _transaction;
@@ -340,12 +478,24 @@ public static class WinUIRenderer
 
     private static FrameworkElement Render(FlowElement element)
     {
-        return element switch
+        try
         {
-            FlowUI.WinUI.Core.IComponent component => component.RenderComponent(),
-            INativeElement native => native.RenderNative(),
-            _ => throw new NotSupportedException($"Unsupported FlowUI element: {element.GetType().Name}")
-        };
+            element.PrepareStylesheet();
+
+            return element switch
+            {
+                FlowUI.WinUI.Core.IComponent component => component.RenderComponent(),
+                INativeElement native => native.RenderNative(),
+                _ when element.GetType() == typeof(FlowElement)
+                    => ComponentPipeline.Render(element, () => new Border()),
+                _ => throw new NotSupportedException(
+                    $"Unsupported FlowUI element: {element.GetType().Name}")
+            };
+        }
+        finally
+        {
+            element.ReleaseStylesheet();
+        }
     }
 
     internal static void SyncChildren(
@@ -354,10 +504,14 @@ public static class WinUIRenderer
     IChildHost host)
     {
         var representations =
-            new Dictionary<FlowElement, FrameworkElement>();
+            new Dictionary<FlowElement, FrameworkElement>(
+                ReferenceEqualityComparer.Instance);
 
         var eligibilityHandlers =
-            new Dictionary<FlowElement, PropertyChangedEventHandler>();
+            new Dictionary<FlowElement, PropertyChangedEventHandler>(
+                ReferenceEqualityComparer.Instance);
+
+        var nativeOrder = new List<FlowElement>();
 
         bool disposed = false;
 
@@ -379,10 +533,12 @@ public static class WinUIRenderer
             if (!representations.Remove(child, out var control))
                 return;
 
+            nativeOrder.RemoveAll(element => ReferenceEquals(element, child));
+
             ExecuteCleanup(new Action[]
             {
             () => Cleanup(control),
-            () => host.Remove(control)
+            () => host.Remove(child, control)
             });
         }
 
@@ -408,19 +564,60 @@ public static class WinUIRenderer
 
             try
             {
-                host.Insert(GetNativeIndex(index), control);
+                int nativeIndex = GetNativeIndex(index);
+
+                host.Insert(nativeIndex, child, control);
 
                 representations.Add(child, control);
+                nativeOrder.Insert(nativeIndex, child);
             }
             catch (Exception ex)
             {
                 ExecuteCleanup(new Action[]
                 {
                 () => throw ex,
-                () => host.Remove(control),
+                () => host.Remove(child, control),
                 () => Cleanup(control)
                 });
             }
+        }
+
+        void MoveRepresentation(FlowElement child, int targetIndex)
+        {
+            if (!representations.TryGetValue(child, out var control))
+                return;
+
+            int previousIndex = nativeOrder.FindIndex(
+                element => ReferenceEquals(element, child));
+
+            if (previousIndex == targetIndex)
+                return;
+
+            try
+            {
+                host.Move(previousIndex, targetIndex, child, control);
+            }
+            catch (ChildHostMoveException ex) when (ex.IsRestored)
+            {
+                throw;
+            }
+            catch (Exception moveError)
+            {
+                try
+                {
+                    RemoveRepresentation(child);
+                }
+                catch (Exception cleanupError)
+                {
+                    throw new AggregateException(
+                        moveError, cleanupError).Flatten();
+                }
+
+                throw;
+            }
+
+            nativeOrder.RemoveAt(previousIndex);
+            nativeOrder.Insert(targetIndex, child);
         }
 
         void SubscribeEligibility(FlowElement child)
@@ -458,21 +655,61 @@ public static class WinUIRenderer
 
         void ResetChildren()
         {
-            foreach (var entry in eligibilityHandlers)
-                entry.Key.PropertyChanged -= entry.Value;
+            var desired = container.Children.ToArray();
 
-            eligibilityHandlers.Clear();
+            var desiredSet = new HashSet<FlowElement>(
+                desired, ReferenceEqualityComparer.Instance);
 
-            var controls = representations.Values.ToArray();
+            var removed = eligibilityHandlers.Keys
+                .Where(child => !desiredSet.Contains(child))
+                .ToArray();
 
-            representations.Clear();
+            var actions = new List<Action>();
 
-            ExecuteCleanup(controls.SelectMany(control =>
-                new Action[]
+            foreach (var child in removed)
+                actions.Add(() => RemoveChild(child));
+
+            foreach (var child in desired)
+            {
+                if (!eligibilityHandlers.ContainsKey(child))
+                    actions.Add(() => SubscribeEligibility(child));
+
+                if (!child.IsEligible)
+                    actions.Add(() => RemoveRepresentation(child));
+            }
+
+            actions.Add(() =>
+            {
+                List<Exception>? errors = null;
+
+                int targetIndex = 0;
+
+                foreach (var child in desired)
                 {
-                () => Cleanup(control),
-                () => host.Remove(control)
-                }));
+                    if (!representations.ContainsKey(child))
+                        continue;
+
+                    try
+                    {
+                        MoveRepresentation(child, targetIndex);
+                    }
+                    catch (Exception ex)
+                    {
+                        (errors ??= new()).Add(ex);
+                    }
+
+                    if (representations.ContainsKey(child))
+                        targetIndex++;
+                }
+
+                if (errors != null)
+                    throw new AggregateException(errors).Flatten();
+            });
+
+            foreach (var child in desired)
+                actions.Add(() => SyncEligibility(child));
+
+            ExecuteCleanup(actions);
         }
 
         NotifyCollectionChangedEventHandler handler = (_, e) =>
@@ -521,16 +758,11 @@ public static class WinUIRenderer
                     {
                         var child = (FlowElement)e.NewItems[0]!;
 
-                        if (representations.TryGetValue(
-                            child, out var control))
-                        {
-                            host.Remove(control);
-
-                            host.Insert(
-                                GetNativeIndex(e.NewStartingIndex),
-                                control);
-                        }
+                        MoveRepresentation(
+                            child,
+                            GetNativeIndex(e.NewStartingIndex));
                     }
+
                     break;
 
                 case NotifyCollectionChangedAction.Reset:
@@ -550,15 +782,16 @@ public static class WinUIRenderer
 
             eligibilityHandlers.Clear();
 
-            var controls = representations.Values.ToArray();
+            var entries = representations.ToArray();
 
             representations.Clear();
+            nativeOrder.Clear();
 
-            ExecuteCleanup(controls.SelectMany(control =>
+            ExecuteCleanup(entries.SelectMany(entry =>
                 new Action[]
                 {
-                    () => Cleanup(control),
-                    () => host.Remove(control)
+                    () => Cleanup(entry.Value),
+                    () => host.Remove(entry.Key, entry.Value)
                 }));
         });
 

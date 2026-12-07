@@ -1,5 +1,6 @@
-﻿using FlowUI.WinUI.Components;
+using FlowUI.WinUI.Components;
 using FlowUI.WinUI.Core;
+using FlowElement = FlowUI.WinUI.Core.UIElement;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Windows.ApplicationModel.DataTransfer;
@@ -8,6 +9,9 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
+
+using Microsoft.UI;
+using Microsoft.UI.Xaml.Media;
 
 namespace FlowUI.WinUI.Tests;
 
@@ -30,35 +34,64 @@ public sealed class TestDashboard
     {
         _testHost = testHost;
 
-        Root = new UIStack()
-            .Stylesheet(new DashboardStylesheet())
+        Root = new UIStack
+    {
+        new UIText("Regression dashboard").Tag("Heading"),
 
-            .Add(new UIText("Regression dashboard").Tag("Heading"))
+        new UIText("")
+            .Native(x => x.Text = _status.Value),
 
-            .Add(new UIText("")
-                .Native(x => x.Text = _status.Value))
+        new UIStack
+        {
+            new UIText("Test suites").Tag("Caption"),
 
-            .Add(new UIStack().Tag("Toolbar")
-                .Add(RunButton("Run all", true, true, true, true))
-                .Add(RunButton("Pipeline", true, false))
-                .Add(RunButton("Omnibus", false, true))
-                .Add(RunButton("Evaluation", false, false, true))
-                .Add(RunButton("Structural", false, false, false, true)))
+            RunButton("Run all", true, true, true, true, true, true, true, true, true, true, true)
+                .Tag("RunAll"),
 
-            .Add(new UIProgress()
-                .Native(x =>
+            new UIFlexGrid(new FlowElement[,]
+            {
                 {
-                    x.Value = _progress.Value;
-                    x.IsIndeterminate = _running.Value;
-                }))
+                    RunButton("Pipeline", true, false),
+                    RunButton("Omnibus", false, true),
+                    RunButton("Evaluation", false, false, true)
+                },
+                {
+                    RunButton("Structural", false, false, false, true),
+                    RunButton("Subroot", false, false, false, false, true),
+                    RunButton("Geometry", false, false, false, false, false, true)
+                },
+                {
+                    RunButton("Native layout", false, false, false, false, false, false, true),
+                    RunButton("Appearance", false, false, false, false, false, false, false, true),
+                    RunButton("Composition", false, false, composition: true)
+                },
+                {
+                    RunButton("Lifted expressions", false, false, liftedExpressions: true),
+                    RunButton("Fields", false, false, fields: true),
+                    new FlowElement()
+                }
+            })
+        }.Tag("TestControls"),
 
-            .Add(new UIText("")
-                .Native(x => x.Text = _summary.Value))
+        new UIProgress()
+            .Native(x =>
+            {
+                x.Value = _progress.Value;
+                x.IsIndeterminate = _running.Value;
+            }),
 
-            .Add(new ReportBox("Totals", _totals, 150))
-            .Add(new ReportBox("Errors only", _errors, 260))
-            .Add(new UIButton("Copy report", CopyReport)
-                .Native(x => x.IsEnabled = !_running.Value && _totals.Value != "No tests executed"));
+        new UIText("")
+            .Native(x => x.Text = _summary.Value),
+
+        new ReportBox("Totals", _totals, 150),
+
+        new ReportBox("Errors only", _errors, 260),
+
+        new UIButton("Copy report", CopyReport)
+            .Native(x => x.IsEnabled = !_running.Value &&
+                _totals.Value != "No tests executed")
+
+    }.Stylesheet(new DashboardStylesheet());
     }
 
     private UIButton RunButton(
@@ -66,16 +99,30 @@ public sealed class TestDashboard
         bool pipeline,
         bool omnibus,
         bool evaluation = false,
-        bool structural = false)
+        bool structural = false,
+        bool subroot = false,
+        bool geometry = false,
+        bool nativeLayout = false,
+        bool appearance = false,
+        bool composition = false,
+        bool liftedExpressions = false,
+        bool fields = false)
         => new UIButton(text, async () =>
-            await RunAsync(pipeline, omnibus, evaluation, structural))
+            await RunAsync(pipeline, omnibus, evaluation, structural, subroot, geometry, nativeLayout, appearance, composition, liftedExpressions, fields))
             .Native(x => x.IsEnabled = !_running.Value);
 
     private async Task RunAsync(
         bool pipeline,
         bool omnibus,
         bool evaluation,
-        bool structural)
+        bool structural,
+        bool subroot,
+        bool geometry,
+        bool nativeLayout,
+        bool appearance,
+        bool composition,
+        bool liftedExpressions,
+        bool fields)
     {
         if (_running.Value)
             return;
@@ -125,6 +172,59 @@ public sealed class TestDashboard
                 await Task.Yield();
 
                 _results.Add(StructuralValidationTest.Run());
+            }
+
+            if (subroot)
+            {
+                _status.Value = "Running Subroot Infrastructure";
+
+                await Task.Yield();
+
+                _results.Add(await SubrootInfrastructureTest.RunAsync());
+            }
+
+            if (geometry)
+            {
+                _status.Value = "Running UIGrid Geometry";
+
+                await Task.Yield();
+
+                _results.Add(UIGridGeometryTest.Run());
+            }
+
+            if (nativeLayout)
+            {
+                _status.Value = "Running UIGrid Native Layout";
+                await Task.Yield();
+                _results.Add(UIGridNativeLayoutTest.Run());
+            }
+
+            if (appearance)
+            {
+                _status.Value = "Running UIGrid Appearance";
+                await Task.Yield();
+                _results.Add(UIGridAppearanceTest.Run());
+            }
+
+            if (composition)
+            {
+                _status.Value = "Running Composition and Solutions";
+                await Task.Yield();
+                _results.Add(CompositionSolutionTest.Run());
+            }
+
+            if (liftedExpressions)
+            {
+                _status.Value = "Running Lifted Expressions";
+                await Task.Yield();
+                _results.Add(LiftedExpressionTest.Run());
+            }
+
+            if (fields)
+            {
+                _status.Value = "Running Field Implementations";
+                await Task.Yield();
+                _results.Add(FieldImplementationTest.Run());
             }
 
             _status.Value = "Execution completed";
@@ -203,6 +303,8 @@ public sealed class TestDashboard
         private readonly string _header;
         private readonly UIState<string> _text;
         private readonly double _height;
+
+        public ReportBox() : this("", new UIState<string>(""), 150) { }
 
         public ReportBox(string header, UIState<string> text, double height)
         {

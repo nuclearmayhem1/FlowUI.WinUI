@@ -43,6 +43,8 @@ public static class ComponentPipelineTest
             TestReactivity();
             TestEvents();
             TestChildren();
+            TestChildHostRouting();
+            TestStructuralReconciliation();
             TestEligibility();
             TestCleanup();
             TestNativeUnmount();
@@ -468,6 +470,278 @@ public static class ComponentPipelineTest
                 this, Create, CreateChildHost, Configure, Connect);
     }
 
+    private sealed class RoutingProbe
+    : ContainerComponent<RoutingProbe, StackPanel>
+    {
+        public RoutingHost Host { get; private set; } = null!;
+
+        public FlowElement? FailInsertion { get; set; }
+
+        public int RemainingInsertionFailures { get; set; }
+        public int RemainingRemovalFailures { get; set; }
+        public FlowElement? FaultTarget { get; set; }
+
+        public void Reconcile(params FlowElement[] children)
+            => ReconcileChildren(
+                children,
+                apply: () => { },
+                rollback: () => { },
+                commit: () => { });
+
+        protected override StackPanel Create() => new();
+
+        protected override IChildHost CreateChildHost(StackPanel native)
+        {
+            Host = new RoutingHost(native, this);
+            return Host;
+        }
+    }
+
+    private sealed class RoutingHost : IChildHost
+    {
+        private readonly RoutingProbe _owner;
+
+        public StackPanel Primary { get; } = new();
+        public StackPanel Secondary { get; } = new();
+
+        public List<(FlowElement Element, FrameworkElement Native)> Entries
+        { get; } = new();
+
+        public List<(int Index, FlowElement Element, FrameworkElement Native)> Insertions
+        { get; } = new();
+
+        public List<(FlowElement Element, FrameworkElement Native)> Removals
+        { get; } = new();
+
+        public RoutingHost(StackPanel native, RoutingProbe owner)
+        {
+            _owner = owner;
+
+            native.Children.Add(Primary);
+            native.Children.Add(Secondary);
+        }
+
+        private StackPanel Resolve(FlowElement element)
+            => element is DerivedProbe ? Secondary : Primary;
+
+        public void Insert(int index, FrameworkElement child)
+            => throw new InvalidOperationException("Legacy insertion invoked");
+
+        public void Remove(FrameworkElement child)
+            => throw new InvalidOperationException("Legacy removal invoked");
+
+        public void Insert(
+            int index,
+            FlowElement element,
+            FrameworkElement child)
+        {
+
+            if (ReferenceEquals(element, _owner.FaultTarget) &&
+                _owner.RemainingInsertionFailures > 0)
+            {
+                _owner.RemainingInsertionFailures--;
+
+                throw new InvalidOperationException(
+                    "Injected insertion failure");
+            }
+
+            Insertions.Add((index, element, child));
+
+            var panel = Resolve(element);
+
+            int localIndex = Entries.Take(index)
+                .Count(entry => ReferenceEquals(
+                    Resolve(entry.Element), panel));
+
+            panel.Children.Insert(localIndex, child);
+
+            Entries.Insert(index, (element, child));
+
+            if (ReferenceEquals(element, _owner.FailInsertion))
+                throw new InvalidOperationException("Insertion failure");
+        }
+
+        public void Remove(
+            FlowElement element,
+            FrameworkElement child)
+        {
+
+            if (ReferenceEquals(element, _owner.FaultTarget) &&
+                _owner.RemainingRemovalFailures > 0)
+            {
+                _owner.RemainingRemovalFailures--;
+
+                throw new InvalidOperationException(
+                    "Injected removal failure");
+            }
+
+            Removals.Add((element, child));
+
+            Resolve(element).Children.Remove(child);
+
+            Entries.RemoveAll(entry =>
+                ReferenceEquals(entry.Element, element) &&
+                ReferenceEquals(entry.Native, child));
+        }
+    }
+
+    private sealed class ReconciliationProbe
+    : ContainerComponent<ReconciliationProbe, StackPanel>
+    {
+        public bool Intercept { get; set; }
+        public bool RejectDirect { get; set; }
+
+        public int Handled { get; private set; }
+        public int Applied { get; private set; }
+        public int RolledBack { get; private set; }
+        public int Committed { get; private set; }
+
+        public Action? DuringApply { get; set; }
+        public Action? DuringRollback { get; set; }
+        public Action? DuringCommit { get; set; }
+
+        public FlowElement? RejectedChild { get; set; }
+
+        public FlowElement[] Structure { get; private set; }
+            = Array.Empty<FlowElement>();
+
+        protected override StackPanel Create() => new();
+
+        protected override IChildHost CreateChildHost(StackPanel native)
+            => ChildHost.Panel(native);
+
+        public void Reconcile(
+            FlowElement[] next,
+            FlowElement? namedElement = null,
+            string? assignedName = null, Action? committed = null)
+        {
+            var previous = Structure;
+
+            ReconcileChildren(
+                next,
+                apply: () =>
+                {
+                    Structure = next.ToArray();
+                    Applied++;
+                    DuringApply?.Invoke();
+                },
+                rollback: () =>
+                {
+                    Structure = previous;
+                    RolledBack++;
+                    DuringRollback?.Invoke();
+                },
+                commit: () =>
+                {
+                    Committed++;
+                    DuringCommit?.Invoke();
+                },
+                namedElement: namedElement,
+                assignedName: assignedName, committed: committed);
+        }
+
+        protected internal override void ValidateChild(
+            FlowElement child,
+            FlowElement? replacing = null)
+        {
+            if (ReferenceEquals(child, RejectedChild))
+                throw new InvalidOperationException("Rejected child");
+        }
+
+        protected internal override void ValidateDirectChildMutation()
+        {
+            if (RejectDirect)
+                throw new InvalidOperationException("Direct mutation rejected");
+        }
+
+        protected internal override bool HandleChildInsertion(
+            int index, FlowElement element, Action? committed = null)
+        {
+            if (!Intercept) return false;
+
+            var next = Children.ToList();
+            next.Insert(index, element);
+
+            Reconcile(next.ToArray(), committed: committed);
+            Handled++;
+            return true;
+        }
+
+        protected internal override bool HandleChildReplacement(
+            int index, FlowElement element)
+        {
+            if (!Intercept) return false;
+
+            var next = Children.ToArray();
+            next[index] = element;
+
+            Reconcile(next);
+            Handled++;
+            return true;
+        }
+
+        protected internal override bool HandleChildRemoval(int index)
+        {
+            if (!Intercept) return false;
+
+            var next = Children.ToList();
+            next.RemoveAt(index);
+
+            Reconcile(next.ToArray());
+            Handled++;
+            return true;
+        }
+
+        protected internal override bool HandleChildClear()
+        {
+            if (!Intercept) return false;
+
+            Reconcile(Array.Empty<FlowElement>());
+            Handled++;
+            return true;
+        }
+
+        protected internal override bool HandleChildMove(
+            int oldIndex, int newIndex)
+        {
+            if (!Intercept) return false;
+
+            var next = Children.ToList();
+            var child = next[oldIndex];
+
+            next.RemoveAt(oldIndex);
+            next.Insert(newIndex, child);
+
+            Reconcile(next.ToArray());
+            Handled++;
+            return true;
+        }
+
+        protected internal override bool HandleNamedAssignment(
+            string name, FlowElement element, Action? committed = null)
+        {
+            if (!Intercept) return false;
+
+            var next = Children.ToList();
+            var existing = Get(name);
+
+            if (ReferenceEquals(existing, element))
+            {
+                committed?.Invoke();
+                return true;
+            }
+
+            if (existing == null)
+                next.Add(element);
+            else
+                next[next.IndexOf(existing)] = element;
+
+            Reconcile(next.ToArray(), element, name, committed);
+            Handled++;
+            return true;
+        }
+    }
+
     // Identity
 
     private static void TestIdentity()
@@ -485,8 +759,8 @@ public static class ComponentPipelineTest
 
             var container = new ProbeContainer();
 
-            Check(ReferenceEquals(container, container.Add(probe)),
-                "Add preserves container identity");
+            Check(ReferenceEquals(container, container.With(probe)),
+                "With preserves container identity");
 
             Check(Throws<InvalidOperationException>(() =>
                 new InvalidProbe()),
@@ -544,7 +818,7 @@ public static class ComponentPipelineTest
                 "Component cleanup executes once");
 
             var container = new ProbeContainer()
-                .Add(new Probe());
+                .With(new Probe());
 
             Mounted(container, _ =>
             {
@@ -1283,8 +1557,8 @@ public static class ComponentPipelineTest
             var c = new Probe("C");
 
             var root = new ProbeContainer()
-                .Add(a)
-                .Add(b);
+                .With(a)
+                .With(b);
 
             Mounted(root, mount =>
             {
@@ -1352,6 +1626,937 @@ public static class ComponentPipelineTest
         });
     }
 
+    private static void TestChildHostRouting()
+    {
+        Group("Logical child host routing", () =>
+        {
+            var a = new Probe("A");
+            var b = new DerivedProbe();
+            var c = new Probe("C");
+            var d = new DerivedProbe();
+
+            b.Text.Value = "B";
+            d.Text.Value = "D";
+
+            var root = new RoutingProbe()
+                .With(a)
+                .With(b)
+                .With(c)
+                .With(d);
+
+            RoutingHost? previous = null;
+
+            Mounted(root, mount =>
+            {
+                var host = root.Host;
+                previous = host;
+
+                string[] Order(StackPanel panel) => panel.Children
+                    .Cast<Button>()
+                    .Select(button => (string)button.Content)
+                    .ToArray();
+
+                void VerifyOrder(
+                    string description,
+                    string[] primary,
+                    string[] secondary)
+                {
+                    Check(Order(host.Primary).SequenceEqual(primary) &&
+                          Order(host.Secondary).SequenceEqual(secondary),
+                        description);
+
+                    Check(host.Entries.Select(entry => entry.Element)
+                        .SequenceEqual(root.Children),
+                        $"{description}: combined sequence preserved");
+                }
+
+                VerifyOrder("Initial routing",
+                    new[] { "A", "C" },
+                    new[] { "B", "D" });
+
+                Check(host.Insertions.Select(entry => entry.Index)
+                    .SequenceEqual(new[] { 0, 1, 2, 3 }),
+                    "Initial insertions receive combined indices");
+
+                Check(host.Insertions.Select(entry => entry.Element)
+                    .SequenceEqual(new FlowElement[] { a, b, c, d }),
+                    "Initial insertions receive exact logical identities");
+
+                Check(host.Insertions.All(entry =>
+                    ReferenceEquals(
+                        ((Probe)entry.Element).Context!.Native,
+                        entry.Native)),
+                    "Initial insertions receive matching native identities");
+
+                var e = new Probe("E");
+
+                root.Children.Insert(2, e);
+
+                VerifyOrder("Interleaved insertion",
+                    new[] { "A", "E", "C" },
+                    new[] { "B", "D" });
+
+                Check(host.Insertions.Last().Index == 2 &&
+                      ReferenceEquals(host.Insertions.Last().Element, e),
+                    "Insertion receives correct combined index and identity");
+
+                var dNative = d.Context!.Native;
+
+                root.Children.Move(4, 0);
+
+                VerifyOrder("Movement across host boundaries",
+                    new[] { "A", "E", "C" },
+                    new[] { "D", "B" });
+
+                Check(ReferenceEquals(host.Secondary.Children[0], dNative) &&
+                      d.CleanupCount == 0,
+                    "Movement preserves native identity and lifetime");
+
+                Check(ReferenceEquals(host.Removals.Last().Element, d) &&
+                      ReferenceEquals(host.Removals.Last().Native, dNative),
+                    "Movement removal receives matching identities");
+
+                Check(host.Insertions.Last().Index == 0 &&
+                      ReferenceEquals(host.Insertions.Last().Element, d) &&
+                      ReferenceEquals(host.Insertions.Last().Native, dNative),
+                    "Movement insertion receives matching identities and index");
+
+                root.Remove(a);
+
+                VerifyOrder("Removal",
+                    new[] { "E", "C" },
+                    new[] { "D", "B" });
+
+                Check(a.CleanupCount == 1 &&
+                      ReferenceEquals(host.Removals.Last().Element, a) &&
+                      ReferenceEquals(host.Removals.Last().Native, a.Context!.Native),
+                    "Removal receives correct identities and cleans up lifetime");
+
+                var replacement = new DerivedProbe();
+                replacement.Text.Value = "R";
+
+                root.Children[2] = replacement;
+
+                VerifyOrder("Replacement across hosts",
+                    new[] { "C" },
+                    new[] { "D", "B", "R" });
+
+                Check(e.CleanupCount == 1 &&
+                      ReferenceEquals(host.Removals.Last().Element, e) &&
+                      ReferenceEquals(host.Insertions.Last().Element, replacement) &&
+                      host.Insertions.Last().Index == 2,
+                    "Replacement receives correct logical identities and index");
+
+                host.Removals.Clear();
+
+                root.Clear();
+
+                VerifyOrder("Reset",
+                    Array.Empty<string>(),
+                    Array.Empty<string>());
+
+                Check(host.Removals.Count == 4 &&
+                      host.Removals.All(entry =>
+                          ReferenceEquals(
+                              ((Probe)entry.Element).Context!.Native,
+                              entry.Native)),
+                    "Reset supplies matching logical and native identities");
+
+                Check(b.CleanupCount == 1 &&
+                      c.CleanupCount == 1 &&
+                      d.CleanupCount == 1 &&
+                      replacement.CleanupCount == 1,
+                    "Reset cleans up all represented children");
+
+                root.Add(a);
+                root.Add(b);
+
+                VerifyOrder("Reinsertion after reset",
+                    new[] { "A" },
+                    new[] { "B" });
+
+                host.Removals.Clear();
+            });
+
+            Check(previous!.Primary.Children.Count == 0 &&
+                  previous.Secondary.Children.Count == 0 &&
+                  previous.Entries.Count == 0,
+                "Unmount detaches both native hosts");
+
+            Check(previous.Removals.Count == 2 &&
+                  previous.Removals.Any(entry =>
+                      ReferenceEquals(entry.Element, a) &&
+                      ReferenceEquals(entry.Native, a.Context!.Native)) &&
+                  previous.Removals.Any(entry =>
+                      ReferenceEquals(entry.Element, b) &&
+                      ReferenceEquals(entry.Native, b.Context!.Native)),
+                "Unmount supplies matching logical and native identities");
+
+            Check(a.CleanupCount == 2 && b.CleanupCount == 2,
+                "Unmount cleans up reinserted children");
+
+            Check(root.Children.SequenceEqual(new FlowElement[] { a, b }) &&
+                  ReferenceEquals(a.Parent, root) &&
+                  ReferenceEquals(b.Parent, root),
+                "Unmount preserves logical composition and ownership");
+
+            Mounted(root, mount =>
+            {
+                Check(!ReferenceEquals(previous, root.Host) &&
+                      root.Host.Primary.Children.Count == 1 &&
+                      root.Host.Secondary.Children.Count == 1,
+                    "Remount reconstructs independent routing hosts");
+
+                Check(previous.Entries.Count == 0 &&
+                      previous.Primary.Children.Count == 0 &&
+                      previous.Secondary.Children.Count == 0,
+                    "Remount leaves previous hosts detached");
+            });
+        });
+        Group("Logical child host eligibility", () =>
+        {
+            bool visible = false;
+
+            var a = new Probe("A");
+            var b = new DerivedProbe();
+            var c = new DerivedProbe();
+            var d = new Probe("D");
+
+            b.Text.Value = "B";
+            c.Text.Value = "C";
+
+            b.When(() => visible);
+
+            var root = new RoutingProbe()
+                .With(a)
+                .With(b)
+                .With(c)
+                .With(d);
+
+            Mounted(root, _ =>
+            {
+                var host = root.Host;
+
+                Check(host.Entries.Select(entry => entry.Element)
+                    .SequenceEqual(new FlowElement[] { a, c, d }),
+                    "Ineligible child omitted from combined sequence");
+
+                Check(host.Insertions.Select(entry => entry.Index)
+                    .SequenceEqual(new[] { 0, 1, 2 }),
+                    "Insertion indices exclude ineligible children");
+
+                visible = true;
+                root.InvalidateConditions();
+
+                var previous = b.Context!.Native;
+
+                Check(host.Insertions.Last().Index == 1 &&
+                      ReferenceEquals(host.Insertions.Last().Element, b),
+                    "Eligibility insertion receives correct combined index");
+
+                Check(host.Secondary.Children.Count == 2 &&
+                      ReferenceEquals(host.Secondary.Children[0], previous) &&
+                      ReferenceEquals(host.Secondary.Children[1], c.Context!.Native),
+                    "Eligibility insertion preserves destination order");
+
+                visible = false;
+                root.InvalidateConditions();
+
+                Check(host.Secondary.Children.Count == 1 &&
+                      ReferenceEquals(host.Secondary.Children[0], c.Context!.Native),
+                    "Eligibility removal affects correct destination");
+
+                Check(ReferenceEquals(host.Removals.Last().Element, b) &&
+                      ReferenceEquals(host.Removals.Last().Native, previous),
+                    "Eligibility removal supplies matching identities");
+
+                Check(b.CleanupCount == 1,
+                    "Eligibility removal cleans up representation");
+
+                visible = true;
+                root.InvalidateConditions();
+
+                Check(!ReferenceEquals(previous, b.Context!.Native),
+                    "Eligibility restoration creates fresh representation");
+
+                Check(host.Entries.Select(entry => entry.Element)
+                    .SequenceEqual(root.Children),
+                    "Eligibility restoration reconstructs combined sequence");
+            });
+
+            Check(b.CleanupCount == 2,
+                "Restored representation cleaned up on unmount");
+        });
+
+        Group("Logical child host insertion rollback", () =>
+        {
+            var a = new Probe("A");
+            var b = new DerivedProbe();
+
+            b.Text.Value = "B";
+
+            var root = new RoutingProbe
+            {
+                FailInsertion = b
+            };
+
+            root.Add(a);
+            root.Add(b);
+
+            Mounted(root, mount =>
+            {
+                var host = root.Host;
+
+                Check(((Border)mount).Child is InfoBar,
+                    "Host insertion failure produces error representation");
+
+                Check(host.Primary.Children.Count == 0 &&
+                      host.Secondary.Children.Count == 0 &&
+                      host.Entries.Count == 0,
+                    "Insertion rollback detaches all native representations");
+
+                Check(host.Removals.Any(entry =>
+                    ReferenceEquals(entry.Element, b) &&
+                    ReferenceEquals(entry.Native, b.Context!.Native)),
+                    "Failed insertion rollback supplies matching identities");
+
+                Check(host.Removals.Any(entry =>
+                    ReferenceEquals(entry.Element, a) &&
+                    ReferenceEquals(entry.Native, a.Context!.Native)),
+                    "Container rollback supplies sibling identities");
+
+                Check(a.CleanupCount == 1 && b.CleanupCount == 1,
+                    "Insertion rollback cleans up both lifetimes exactly once");
+
+                Check(root.Children.SequenceEqual(new FlowElement[] { a, b }) &&
+                      ReferenceEquals(a.Parent, root) &&
+                      ReferenceEquals(b.Parent, root),
+                    "Insertion rollback preserves logical ownership");
+            });
+
+            root.FailInsertion = null;
+
+            Mounted(root, mount =>
+            {
+                Check(((Border)mount).Child is StackPanel,
+                    "Container recovers after host insertion failure");
+
+                Check(root.Host.Primary.Children.Count == 1 &&
+                      root.Host.Secondary.Children.Count == 1,
+                    "Recovery reconstructs both native destinations");
+
+                Check(root.Host.Entries.Select(entry => entry.Element)
+                    .SequenceEqual(root.Children),
+                    "Recovery restores combined sequence");
+            });
+
+            Check(a.CleanupCount == 2 && b.CleanupCount == 2,
+                "Recovered representations cleaned up independently");
+        });
+    }
+
+    private static void TestStructuralReconciliation()
+    {
+        Group("Structural mutation interception", () =>
+        {
+            var root = new ReconciliationProbe
+            {
+                Intercept = true,
+                RejectDirect = true
+            };
+
+            var a = new Probe("A");
+            var b = new Probe("B");
+            var c = new Probe("C");
+
+            root.Add(a);
+            root.Children.Insert(0, b);
+
+            Check(root.Handled == 2,
+                "Insertion routes through custom handlers");
+
+            Check(root.Structure.SequenceEqual(
+                new FlowElement[] { b, a }),
+                "Insertion synchronizes custom structure");
+
+            root.Children[0] = c;
+
+            Check(root.Handled == 3 &&
+                  b.Parent == null &&
+                  ReferenceEquals(c.Parent, root),
+                "Replacement reconciles ownership");
+
+            root.Children.Move(1, 0);
+
+            Check(root.Handled == 4 &&
+                  root.Structure.SequenceEqual(
+                      new FlowElement[] { a, c }),
+                "Movement synchronizes custom structure");
+
+            root["Named"] = b;
+
+            Check(root.Handled == 5 &&
+                  ReferenceEquals(root["Named"], b) &&
+                  b.Name == "Named",
+                "Named insertion reconciles name and ownership");
+
+            var replacement = new Probe("Replacement");
+
+            root["Named"] = replacement;
+
+            Check(root.Handled == 6 &&
+                  b.Parent == null &&
+                  ReferenceEquals(root["Named"], replacement),
+                "Named replacement preserves named position");
+
+            root.Remove(a);
+
+            Check(root.Handled == 7 &&
+                  a.Parent == null,
+                "Removal routes through custom handler");
+
+            root.Clear();
+
+            Check(root.Handled == 8 &&
+                  root.Children.Count == 0 &&
+                  root.Structure.Length == 0,
+                "Clear reconciles custom structure");
+
+            Check(c.Parent == null &&
+                  replacement.Parent == null,
+                "Clear releases all ownership");
+
+            Check(root.Applied == 8 &&
+                  root.Committed == 8 &&
+                  root.RolledBack == 0,
+                "Successful intercepted operations commit once");
+        });
+
+        Group("Structural mutation fallback", () =>
+        {
+            var root = new ReconciliationProbe();
+            var a = new Probe();
+            var b = new Probe();
+
+            root.Add(a);
+
+            Check(root.Handled == 0 &&
+                  ReferenceEquals(a.Parent, root),
+                "Unhandled insertion uses ordinary composition");
+
+            root.RejectDirect = true;
+
+            Check(Throws<InvalidOperationException>(() =>
+                root.Add(b)),
+                "Fallback insertion respects direct mutation restriction");
+
+            Check(Throws<InvalidOperationException>(() =>
+                root.Children[0] = b),
+                "Fallback replacement respects direct mutation restriction");
+
+            Check(Throws<InvalidOperationException>(() =>
+                root.Children.RemoveAt(0)),
+                "Fallback removal respects direct mutation restriction");
+
+            Check(Throws<InvalidOperationException>(() =>
+                root.Children.Move(0, 0)),
+                "Fallback movement respects direct mutation restriction");
+
+            Check(Throws<InvalidOperationException>(() =>
+                root.Clear()),
+                "Fallback clear respects direct mutation restriction");
+
+            Check(Throws<InvalidOperationException>(() =>
+                root["Named"] = b),
+                "Fallback named assignment respects restriction");
+
+            Check(root.Children.Count == 1 &&
+                  ReferenceEquals(a.Parent, root) &&
+                  b.Parent == null,
+                "Rejected fallback operations preserve ownership");
+
+            root.Intercept = true;
+
+            Check(Throws<ArgumentOutOfRangeException>(() =>
+                root.Children.Insert(2, b)),
+                "Invalid insertion index rejected before interception");
+
+            Check(Throws<ArgumentOutOfRangeException>(() =>
+                root.Children[1] = b),
+                "Invalid replacement index rejected before interception");
+
+            Check(Throws<ArgumentOutOfRangeException>(() =>
+                root.Children.RemoveAt(1)),
+                "Invalid removal index rejected before interception");
+
+            Check(Throws<ArgumentOutOfRangeException>(() =>
+                root.Children.Move(0, 1)),
+                "Invalid movement destination rejected before interception");
+
+            Check(root.Handled == 0 && root.Applied == 0,
+                "Invalid operations never apply custom structure");
+        });
+
+        Group("Reconciliation validation", () =>
+        {
+            var root = new ReconciliationProbe();
+            var foreign = new ReconciliationProbe();
+
+            var a = new Probe(name: "A");
+            var b = new Probe(name: "B");
+            var duplicate = new Probe(name: "A");
+            var owned = new Probe();
+
+            foreign.Add(owned);
+            root.Reconcile(new FlowElement[] { a, b });
+
+            Check(Throws<InvalidOperationException>(() =>
+                root.Reconcile(new FlowElement[] { a, a })),
+                "Duplicate references rejected");
+
+            Check(Throws<InvalidOperationException>(() =>
+                root.Reconcile(new FlowElement[] { a, duplicate })),
+                "Duplicate names rejected");
+
+            Check(Throws<InvalidOperationException>(() =>
+                root.Reconcile(new FlowElement[] { a, owned })),
+                "Foreign ownership rejected");
+
+            Check(Throws<InvalidOperationException>(() =>
+                root.Reconcile(new FlowElement[] { root })),
+                "Circular ownership rejected");
+
+            Check(Throws<ArgumentNullException>(() =>
+                root.Reconcile(new FlowElement[] { null! })),
+                "Null member rejected");
+
+            Check(Throws<InvalidOperationException>(() =>
+                root.Reconcile(
+                    new FlowElement[] { a, b }, duplicate, "C")),
+                "Named element must belong to resulting structure");
+
+            Check(Throws<InvalidOperationException>(() =>
+                root.Reconcile(
+                    new FlowElement[] { a, b }, b, "A")),
+                "Proposed name participates in validation");
+
+            root.RejectedChild = duplicate;
+
+            Check(Throws<InvalidOperationException>(() =>
+                root.Reconcile(new FlowElement[] { duplicate })),
+                "Component-specific validation remains enforced");
+
+            Check(root.Applied == 1 &&
+                  root.Committed == 1 &&
+                  root.RolledBack == 0,
+                "Validation failures never enter application");
+
+            Check(root.Children.SequenceEqual(
+                      new FlowElement[] { a, b }) &&
+                  root.Structure.SequenceEqual(root.Children),
+                "Validation failures preserve both structures");
+
+            Check(ReferenceEquals(owned.Parent, foreign) &&
+                  duplicate.Parent == null &&
+                  a.Name == "A" && b.Name == "B",
+                "Validation failures preserve names and ownership");
+        });
+
+        Group("Reconciliation application rollback", () =>
+        {
+            var root = new ReconciliationProbe();
+            var a = new Probe(name: "A");
+            var b = new Probe(name: "B");
+            var c = new Probe(name: "C");
+
+            root.Reconcile(new FlowElement[] { a, b });
+
+            int notifications = 0;
+            root.Children.CollectionChanged += (_, _) => notifications++;
+
+            root.DuringApply = () =>
+                throw new InvalidOperationException("Application");
+
+            Check(Throws<InvalidOperationException>(() =>
+                root.Reconcile(
+                    new FlowElement[] { b, c }, c, "Changed")),
+                "Application failure propagated");
+
+            Check(root.Children.SequenceEqual(
+                      new FlowElement[] { a, b }) &&
+                  root.Structure.SequenceEqual(root.Children),
+                "Application failure restores both structures");
+
+            Check(ReferenceEquals(a.Parent, root) &&
+                  ReferenceEquals(b.Parent, root) &&
+                  c.Parent == null,
+                "Application failure restores ownership");
+
+            Check(c.Name == "C",
+                "Application failure restores original name");
+
+            Check(notifications == 0 &&
+                  root.RolledBack == 1 &&
+                  root.Committed == 1,
+                "Application rollback does not publish");
+
+            root.DuringRollback = () =>
+                throw new InvalidOperationException("Rollback");
+
+            int errors = 0;
+
+            try
+            {
+                root.Reconcile(new FlowElement[] { c });
+            }
+            catch (AggregateException ex)
+            {
+                errors = ex.Flatten().InnerExceptions.Count;
+            }
+
+            Check(errors == 2,
+                "Application and rollback failures aggregated");
+
+            Check(root.Children.SequenceEqual(
+                      new FlowElement[] { a, b }),
+                "Logical restoration survives rollback callback failure");
+
+            root.DuringApply = null;
+            root.DuringRollback = null;
+
+            root.Reconcile(new FlowElement[] { c });
+
+            Check(root.Children.Count == 1 &&
+                  ReferenceEquals(c.Parent, root) &&
+                  notifications == 1,
+                "Reconciliation recovers after rollback failure");
+        });
+
+        Group("Reconciliation callback isolation", () =>
+        {
+            var root = new ReconciliationProbe();
+            var foreign = new ReconciliationProbe();
+
+            var a = new Probe();
+            var b = new Probe();
+            var c = new Probe();
+
+            root.Reconcile(new FlowElement[] { a });
+
+            root.DuringApply = () =>
+            {
+                Check(Throws<InvalidOperationException>(() =>
+                    root.Add(c)),
+                    "Application rejects same-collection mutation");
+
+                Check(Throws<InvalidOperationException>(() =>
+                    foreign.Add(c)),
+                    "Application rejects foreign collection mutation");
+
+                Check(Throws<InvalidOperationException>(() =>
+                    foreign.Reconcile(new FlowElement[] { c })),
+                    "Application rejects nested reconciliation");
+
+                Check(Throws<InvalidOperationException>(() =>
+                    a.Name = "Changed"),
+                    "Application rejects logical renaming");
+
+                Check(Throws<InvalidOperationException>(() =>
+                    foreign.Constraint = (_, _, _) => true),
+                    "Application rejects constraint changes");
+
+                a.Text.Value = "Updated";
+
+                Check(a.Text.Value == "Updated",
+                    "Application permits ordinary reactive state changes");
+
+                throw new InvalidOperationException("Application");
+            };
+
+            root.DuringRollback = () =>
+            {
+                Check(Throws<InvalidOperationException>(() =>
+                    foreign.Add(c)),
+                    "Rollback rejects foreign collection mutation");
+            };
+
+            Check(Throws<InvalidOperationException>(() =>
+                root.Reconcile(new FlowElement[] { a, b })),
+                "Isolated application failure propagated");
+
+            Check(foreign.Children.Count == 0 &&
+                  root.Children.Count == 1 &&
+                  b.Parent == null && c.Parent == null,
+                "Isolation prevents unrelated structural changes");
+
+            root.DuringApply = null;
+            root.DuringRollback = null;
+
+            root.DuringCommit = () =>
+            {
+                Check(Throws<InvalidOperationException>(() =>
+                    root.Clear()),
+                    "Publication rejects participating collection mutation");
+
+                foreign.Add(c);
+
+                Check(ReferenceEquals(c.Parent, foreign),
+                    "Detached publication permits foreign composition");
+            };
+
+            root.Reconcile(new FlowElement[] { a, b });
+
+            Check(root.Children.Count == 2 &&
+                  ReferenceEquals(b.Parent, root),
+                "Isolation released after application");
+        });
+
+        Group("Reconciliation publication failures", () =>
+        {
+            var root = new ReconciliationProbe();
+            var a = new Probe();
+
+            int survivingNotifications = 0;
+
+            root.Children.CollectionChanged += (_, _) =>
+                throw new InvalidOperationException("Collection");
+
+            root.Children.CollectionChanged += (_, _) =>
+                survivingNotifications++;
+
+            root.DuringCommit = () =>
+                throw new InvalidOperationException("Commit");
+
+            int errors = 0;
+
+            try
+            {
+                root.Reconcile(new FlowElement[] { a });
+            }
+            catch (AggregateException ex)
+            {
+                errors = ex.Flatten().InnerExceptions.Count;
+            }
+
+            Check(errors == 2,
+                "Collection and commit failures aggregated");
+
+            Check(survivingNotifications == 1,
+                "Publication continues after observer failure");
+
+            Check(root.Committed == 1 &&
+                  root.RolledBack == 0,
+                "Publication failure does not initiate rollback");
+
+            Check(root.Children.Count == 1 &&
+                  ReferenceEquals(a.Parent, root) &&
+                  root.Structure.SequenceEqual(root.Children),
+                "Publication failure preserves committed structure");
+        });
+
+        Group("Mounted reconciliation rollback", () =>
+        {
+            var root = new ReconciliationProbe();
+            var a = new Probe("A");
+            var b = new Probe("B");
+
+            bool fail = false;
+
+            b.When(() =>
+            {
+                if (fail)
+                    throw new InvalidOperationException("Evaluation");
+
+                return true;
+            });
+
+            root.Reconcile(new FlowElement[] { a });
+
+            Mounted(root, mount =>
+            {
+                var panel = Native<StackPanel>(mount);
+                var previous = panel.Children[0];
+
+                fail = true;
+
+                Check(Throws<InvalidOperationException>(() =>
+                    root.Reconcile(new FlowElement[] { b })),
+                    "Conditional evaluation failure propagated");
+
+                Check(root.Children.Count == 1 &&
+                      ReferenceEquals(root.Children[0], a) &&
+                      ReferenceEquals(a.Parent, root) &&
+                      b.Parent == null,
+                    "Evaluation failure restores logical ownership");
+
+                Check(root.Structure.SequenceEqual(root.Children) &&
+                      root.RolledBack == 1,
+                    "Evaluation failure restores custom structure");
+
+                Check(panel.Children.Count == 1 &&
+                      ReferenceEquals(panel.Children[0], previous) &&
+                      a.CleanupCount == 0,
+                    "Evaluation failure preserves native representation");
+
+                fail = false;
+
+                root.Reconcile(new FlowElement[] { b });
+
+                Check(panel.Children.Count == 1 &&
+                      ReferenceEquals(panel.Children[0], b.Context!.Native) &&
+                      a.CleanupCount == 1,
+                    "Mounted reconciliation recovers after evaluation failure");
+            });
+        });
+
+        Group("Retained native reconciliation", () =>
+        {
+            var root = new ReconciliationProbe();
+
+            var a = new Probe("A");
+            var b = new Probe("B");
+            var c = new Probe("C");
+            var d = new Probe("D");
+            var e = new Probe("E");
+
+            bool visible = false;
+            d.When(() => visible);
+
+            root.Reconcile(new FlowElement[] { a, b, c, d });
+
+            Mounted(root, mount =>
+            {
+                var panel = Native<StackPanel>(mount);
+
+                var aNative = a.Context!.Native;
+                var cNative = c.Context!.Native;
+                var aContext = a.Context;
+
+                root.Reconcile(new FlowElement[] { d, c, e, a });
+
+                Check(panel.Children.Count == 3 &&
+                      ReferenceEquals(panel.Children[0], cNative) &&
+                      ReferenceEquals(panel.Children[1], e.Context!.Native) &&
+                      ReferenceEquals(panel.Children[2], aNative),
+                    "Reset reconciles retained and new native order");
+
+                Check(a.CleanupCount == 0 &&
+                      c.CleanupCount == 0 &&
+                      ReferenceEquals(a.Context, aContext),
+                    "Reset preserves retained component lifetimes");
+
+                Check(b.CleanupCount == 1 && b.Parent == null,
+                    "Reset releases removed representation and ownership");
+
+                a.Text.Value = "Updated";
+
+                Check(Equals(aNative.Content, "Updated"),
+                    "Retained native binding remains active");
+
+                visible = true;
+                root.InvalidateConditions();
+
+                Check(panel.Children.Count == 4 &&
+                      ReferenceEquals(panel.Children[0], d.Context!.Native),
+                    "Retained ineligible member preserves eligibility subscription");
+
+                root.Reconcile(new FlowElement[] { a, e, d, c });
+
+                Check(panel.Children.Count == 4 &&
+                      ReferenceEquals(panel.Children[0], aNative) &&
+                      ReferenceEquals(panel.Children[3], cNative),
+                    "Repeated reconciliation preserves native identity");
+
+                root.Reconcile(Array.Empty<FlowElement>());
+
+                Check(panel.Children.Count == 0,
+                    "Empty reconciliation removes all representations");
+
+                Check(a.CleanupCount == 1 &&
+                      b.CleanupCount == 1 &&
+                      c.CleanupCount == 1 &&
+                      d.CleanupCount == 1 &&
+                      e.CleanupCount == 1,
+                    "All representation lifetimes cleaned up exactly once");
+            });
+        });
+
+        Group("Native reconciliation movement failures", () =>
+        {
+            foreach (var scenario in new[]
+            {
+            "Insertion",
+            "Restoration",
+            "Removal"
+        })
+            {
+                var root = new RoutingProbe();
+
+                var a = new Probe("A");
+                var b = new Probe("B");
+                var c = new Probe("C");
+
+                root.Add(a);
+                root.Add(b);
+                root.Add(c);
+
+                Mounted(root, _ =>
+                {
+                    var previous = c.Context!.Native;
+
+                    root.FaultTarget = c;
+
+                    root.RemainingInsertionFailures = scenario switch
+                    {
+                        "Insertion" => 1,
+                        "Restoration" => 2,
+                        _ => 0
+                    };
+
+                    root.RemainingRemovalFailures =
+                        scenario == "Removal" ? 1 : 0;
+
+                    Check(Throws<AggregateException>(() =>
+                        root.Reconcile(c, a, b)),
+                        $"{scenario}: native failure reported");
+
+                    Check(root.Children.SequenceEqual(
+                              new FlowElement[] { c, a, b }) &&
+                          ReferenceEquals(c.Parent, root),
+                        $"{scenario}: logical composition remains committed");
+
+                    if (scenario == "Insertion")
+                    {
+                        Check(ReferenceEquals(previous, c.Context!.Native) &&
+                              c.CleanupCount == 0,
+                            "Successful restoration preserves representation");
+                    }
+                    else
+                    {
+                        Check(!ReferenceEquals(previous, c.Context!.Native) &&
+                              c.CleanupCount == 1,
+                            $"{scenario}: compromised representation reconstructed");
+                    }
+
+                    Check(a.CleanupCount == 0 &&
+                          b.CleanupCount == 0,
+                        $"{scenario}: unaffected lifetimes preserved");
+
+                    root.FaultTarget = null;
+                    root.Reconcile(c, a, b);
+
+                    Check(root.Host.Entries
+                              .Select(entry => entry.Element)
+                              .SequenceEqual(root.Children),
+                        $"{scenario}: subsequent reconciliation restores order");
+
+                    Check(root.Host.Entries.Count == 3,
+                        $"{scenario}: recovery produces no duplicate representations");
+                });
+            }
+        });
+    }
+
     // Conditional eligibility
 
     private static void TestEligibility()
@@ -1364,9 +2569,9 @@ public static class ComponentPipelineTest
                 .When(() => visible);
 
             var root = new ProbeContainer()
-                .Add(new Probe("Before"))
-                .Add(conditional)
-                .Add(new Probe("After"));
+                .With(new Probe("Before"))
+                .With(conditional)
+                .With(new Probe("After"));
 
             Mounted(root, mount =>
             {
@@ -1423,11 +2628,11 @@ public static class ComponentPipelineTest
             var second = new Probe();
 
             var inner = new ProbeContainer()
-                .Add(first);
+                .With(first);
 
             var outer = new ProbeContainer()
-                .Add(inner)
-                .Add(second);
+                .With(inner)
+                .With(second);
 
             var mount = WinUIRenderer.Mount(outer);
 
@@ -1462,8 +2667,8 @@ public static class ComponentPipelineTest
             var survivor = new Probe();
 
             var root = new ProbeContainer()
-                .Add(failing)
-                .Add(survivor);
+                .With(failing)
+                .With(survivor);
 
             mount = WinUIRenderer.Mount(root);
 
@@ -1503,8 +2708,8 @@ public static class ComponentPipelineTest
         {
             var first = new Probe("First");
             var second = new Probe("Second");
-            var inner = new ProbeContainer().Add(first);
-            var outer = new ProbeContainer().Add(inner).Add(second);
+            var inner = new ProbeContainer().With(first);
+            var outer = new ProbeContainer().With(inner).With(second);
 
             var mount = WinUIRenderer.Mount(outer);
             var native = Native<ContentControl>(mount);
@@ -1565,7 +2770,7 @@ public static class ComponentPipelineTest
                 CleanupAction = () => throw new InvalidOperationException("Cleanup test")
             };
             var survivor = new Probe();
-            var root = new ProbeContainer().Add(failing).Add(survivor);
+            var root = new ProbeContainer().With(failing).With(survivor);
             var mount = WinUIRenderer.Mount(root);
             var panel = (StackPanel)Native<ContentControl>(mount).Content;
 
@@ -1705,8 +2910,8 @@ public static class ComponentPipelineTest
             var sibling = new Probe();
 
             var parent = new ProbeContainer()
-                .Add(failing)
-                .Add(sibling);
+                .With(failing)
+                .With(sibling);
 
             Mounted(parent, mount =>
             {

@@ -6,7 +6,11 @@ namespace FlowUI.WinUI.Core;
 public sealed class Convention
 {
     public int Order { get; }
-    public Type NativeType { get; }
+    public Type? ComponentType { get; }
+    public Type? NativeType { get; }
+
+    public bool HasLogicalConfiguration { get; }
+    public bool HasNativeConfiguration { get; }
     public string? TemplateName { get; }
     public bool HasPredicate { get; }
     public string Explanation { get; }
@@ -17,16 +21,23 @@ public sealed class Convention
 
     internal Convention(
         int order,
-        Type nativeType,
+        Type? nativeType,
         string? templateName,
         bool hasPredicate,
-        string explanation)
+        string explanation,
+        Type? componentType = null,
+        bool hasLogicalConfiguration = false,
+        bool hasNativeConfiguration = true)
     {
         Order = order;
+        ComponentType = componentType;
         NativeType = nativeType;
         TemplateName = templateName;
         HasPredicate = hasPredicate;
         Explanation = explanation;
+
+        HasLogicalConfiguration = hasLogicalConfiguration;
+        HasNativeConfiguration = hasNativeConfiguration;
 
         Data = _data.AsReadOnly();
     }

@@ -8,33 +8,13 @@ namespace FlowUI.WinUI.Tests;
 
 public sealed partial class MainWindow : Window
 {
+    private TestLauncher? _launcher;
     private TestDashboard? _dashboard;
+    private UIStack? _playground;
 
     public MainWindow()
     {
         InitializeComponent();
-        var a = new UIApplication();
-        var b = new UIApplication();
-
-        var window = new UIWindow
-        {
-            Root = new UIStack
-    {
-        new UIText("Window test")
-    }
-        };
-
-        a.Add(window);
-        var title = new UIState<string>("Initial");
-
-        window.Native(x => x.Title = title.Value);
-        window.Open(false);
-        title.Value = "Updated";
-        a.Move(window, b);
-
-        window.Close();
-
-        window.Close();
         Closed += MainWindow_Closed;
     }
 
@@ -42,18 +22,48 @@ public sealed partial class MainWindow : Window
     {
         ((Grid)sender).Loaded -= TestHost_Loaded;
 
+        _launcher = new TestLauncher(
+            () => DispatcherQueue.TryEnqueue(OpenDashboard),
+            () => DispatcherQueue.TryEnqueue(OpenPlayground));
+
+        DashboardHost.Content =
+            WinUIRenderer.Mount(_launcher.Root);
+    }
+
+    private void OpenDashboard()
+    {
+        Unmount();
+
         _dashboard = new TestDashboard(TestHost);
 
         DashboardHost.Content =
             WinUIRenderer.Mount(_dashboard.Root);
     }
 
-    private void MainWindow_Closed(object sender, WindowEventArgs args)
+    private void OpenPlayground()
+    {
+        Unmount();
+
+        _playground = FieldCommitmentPlayground.Create();
+
+        DashboardHost.Content =
+            WinUIRenderer.Mount(_playground);
+    }
+
+    private void Unmount()
     {
         if (DashboardHost.Content is FrameworkElement mounted)
             WinUIRenderer.Unmount(mounted);
 
         DashboardHost.Content = null;
+    }
+
+    private void MainWindow_Closed(object sender, WindowEventArgs args)
+    {
+        Unmount();
+
+        _launcher = null;
         _dashboard = null;
+        _playground = null;
     }
 }

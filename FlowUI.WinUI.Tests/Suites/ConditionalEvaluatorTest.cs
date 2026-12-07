@@ -168,7 +168,7 @@ public static class ConditionalEvaluatorTest
                 Predicate = () => false
             };
 
-            var root = new UIStack().Add(child);
+            var root = new UIStack().With(child);
 
             int notifications = 0;
             bool evaluating = false;

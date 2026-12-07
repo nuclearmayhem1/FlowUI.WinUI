@@ -83,6 +83,14 @@ public sealed class UIProperty<T>
         Value = _value;
     }
 
+    internal void NotifyValueChanged()
+    {
+        _owner.VerifyAccess();
+        ReactiveEffect.VerifyWriteAccess();
+
+        NotifyChanged();
+    }
+
     internal Action Subscribe(Action callback)
     {
         _owner.VerifyAccess();

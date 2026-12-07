@@ -1,4 +1,4 @@
-﻿using FlowUI.WinUI.Components;
+using FlowUI.WinUI.Components;
 using System;
 using System.Collections;
 using System.Collections.Generic;
@@ -11,36 +11,29 @@ using System.Collections.Specialized;
 
 namespace FlowUI.WinUI.Core;
 
-public class UIContainer : UIElement, IEnumerable<UIElement>
+public partial class UIContainer : UIElement, IEnumerable<UIElement>
 {
     public UIElementCollection Children { get; }
 
-    public UIContainer Add(UIElement element)
-    {
-        Children.Add(element);
-        return this;
-    }
-    public bool Remove(UIElement element) => Children.Remove(element);
-    public void Clear() => Children.Clear();
+    public virtual bool Remove(UIElement element) => Children.Remove(element);
+    public virtual void Clear() => Children.Clear();
 
     public IEnumerator<UIElement> GetEnumerator() => Children.GetEnumerator();
     IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
 
-    public UIElement? this[string name]
+    public dynamic? this[string name]
     {
-        get
-        {
-            VerifyAccess();
-
-            return Children.FirstOrDefault(x => x.Name == name);
-        }
-        set
-        {
-            ArgumentNullException.ThrowIfNull(value);
-
-            Children.SetNamedElement(name, value);
-        }
+        get => Get(name);
+        set => SetNamed(name, (object?)value);
     }
+
+    public UIElement? Get(string name)
+    {
+        VerifyAccess();
+        return Children.FirstOrDefault(x => x.Name == name);
+    }
+
+    public T? Get<T>(string name) where T : UIElement => Get(name) as T;
 
     public UIContainer(string? name = null) : base(name)
     {
@@ -59,33 +52,99 @@ public class UIContainer : UIElement, IEnumerable<UIElement>
         UIElement? replacing = null)
     { }
 
+    protected internal virtual void ValidateDirectChildMutation() { }
+
+    protected internal virtual void ValidateCompositionDestination(string? name) { }
+
+    protected internal virtual bool HandleNamedAssignment(
+    string name, UIElement element, Action? committed = null) => false;
+
+    protected internal virtual bool HandleChildInsertion(
+    int index, UIElement element, Action? committed = null) => false;
+
+    protected internal virtual bool HandleChildReplacement(
+        int index, UIElement element) => false;
+
+    protected internal virtual bool HandleChildRemoval(
+        int index) => false;
+
+    protected internal virtual bool HandleChildClear() => false;
+
+    protected internal virtual bool HandleChildMove(
+        int oldIndex, int newIndex) => false;
+
+    /// <summary>
+    /// Atomically reconciles logical children with component-specific structure.
+    /// </summary>
+    /// <remarks>
+    /// The apply callback installs the proposed component structure.
+    /// The rollback callback restores the previous component structure,
+    /// including after a partially completed application.
+    /// The commit callback publishes component-specific notifications.
+    ///
+    /// Callbacks must not initiate structural mutations.
+    /// Rollback must not publish notifications.
+    /// Commit failures do not reverse committed changes.
+    /// </remarks>
+    protected void ReconcileChildren(
+    IReadOnlyList<UIElement> children,
+    Action apply,
+    Action rollback,
+    Action commit,
+    UIElement? namedElement = null,
+    string? assignedName = null, Action? committed = null)
+    {
+        Children.Reconcile(
+            children,
+            apply,
+            rollback,
+            commit,
+            namedElement,
+            assignedName, committed: committed);
+    }
+
+    protected void ValidateChildOwnership(UIElement element)
+    => Children.ValidateOwnership(element);
+
     protected override UIElement CreateClone()
         => new UIContainer();
 
-    internal void CloneCompositionTo(UIContainer destination)
+    protected internal virtual void CloneCompositionTo(UIContainer destination)
     {
         destination._constraint = _constraint;
 
         foreach (var child in Children)
-            destination.Add(child.CloneCore());
+            destination.Children.Add(child.CloneCore());
     }
 
     public override bool TryGetMember(GetMemberBinder binder, out object? result)
     {
-        result = this[binder.Name];
+        result = Get(binder.Name);
         return result != null;
     }
 
     public override bool TrySetMember(SetMemberBinder binder, object? value)
     {
-        VerifyAccess();
-
-        if (value is not UIElement element)
-            throw new ArgumentException("Value must be a UIElement");
-
-        this[binder.Name] = element;
-
+        SetNamed(binder.Name, value);
         return true;
+    }
+
+    public override bool TryInvokeMember(InvokeMemberBinder binder, object?[]? args, out object? result)
+    {
+        if (binder.CallInfo.ArgumentNames.Count == 0 && args != null)
+        {
+            if (binder.Name == nameof(Add) && args.Length == 1)
+            {
+                result = Compose(() => Component.CompositionResolver.Resolve(args[0])).Element;
+                return true;
+            }
+            if (binder.Name == nameof(Insert) && args.Length == 2 && args[0] is int index)
+            {
+                result = Compose(() => Component.CompositionResolver.Resolve(args[1]), index).Element;
+                return true;
+            }
+        }
+        return base.TryInvokeMember(binder, args, out result);
     }
 
     private Func<IReadOnlyList<UIElement>, int, int, bool>? _constraint;
@@ -109,6 +168,9 @@ public class UIContainer : UIElement, IEnumerable<UIElement>
             VerifyAccess();
 
             if (_constraint == value) return;
+
+            Stylesheet.VerifyNotApplying();
+            UIElementCollection.VerifyNotApplyingReconciliation();
 
             var previous = _constraint;
             _constraint = value;

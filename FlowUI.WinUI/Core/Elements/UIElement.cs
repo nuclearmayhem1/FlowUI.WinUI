@@ -1,16 +1,22 @@
-﻿using System;
+using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Dynamic;
 using System.Runtime.CompilerServices;
 using FlowUI.WinUI.Rendering;
+using FlowUI.WinUI.Core.Component.Collection;
+using FlowUI.WinUI.Core.Component;
+using FlowUI.WinUI.Core.Component.Solution;
 
 namespace FlowUI.WinUI.Core;
 
-public abstract class UIElement : DynamicObject, INotifyPropertyChanged
+/// <remarks>Concrete components require an unambiguous public parameterless or exclusively optional-parameter constructor.</remarks>
+public class UIElement : DynamicObject, INotifyPropertyChanged
 {
     public event PropertyChangedEventHandler? PropertyChanged;
+
+    internal SolutionDeclaration? ExplicitSolution { get; set; }
 
     private HashSet<string>? _tags;
     private TagCollection? _tagCollection;
@@ -158,9 +164,13 @@ public abstract class UIElement : DynamicObject, INotifyPropertyChanged
         VerifyAccess();
         ConditionalEvaluator.VerifyNotEvaluating();
 
+        Stylesheet.VerifyNotApplying();
+
+        UIElementCollection.VerifyNotApplyingReconciliation();
+
         ArgumentNullException.ThrowIfNull(stylesheet);
 
-        if (this is not UIContainer || Parent != null)
+        if (this is not UIContainer || LogicalParent != null)
             throw new InvalidOperationException(
                 "Stylesheets can only be declared on root containers.");
 
@@ -178,11 +188,16 @@ public abstract class UIElement : DynamicObject, INotifyPropertyChanged
     internal Stylesheet? ResolveStylesheet()
     {
         var root = GetRoot();
+
+        if (root.DeclaredStylesheet != null)
+            return root.DeclaredStylesheet;
+
+        if (root.SubrootOwner != null)
+            return root.SubrootOwner.ResolveStylesheet();
+
         var window = root.OwningWindow;
 
-        return window == null
-            ? root.DeclaredStylesheet
-            : window.ResolveStylesheet(window.Application);
+        return window?.ResolveStylesheet(window.Application);
     }
 
     private sealed record TemplateScopeConfiguration(
@@ -212,16 +227,24 @@ public abstract class UIElement : DynamicObject, INotifyPropertyChanged
             templateName));
     }
 
+    private Action<object, Type>? _preparedStylesheet;
+
+    internal void PrepareStylesheet()
+        => _preparedStylesheet = ResolveStylesheet()?.Prepare(this);
+
+    internal void ReleaseStylesheet()
+        => _preparedStylesheet = null;
+
     internal void ApplyTemplateScopes<T>(T control)
     {
-        ResolveStylesheet()?.Apply(control, this);
+        _preparedStylesheet?.Invoke(control!, typeof(T));
 
         ApplyTemplateScopes(control, this);
     }
 
     private void ApplyTemplateScopes<T>(T control, UIElement target)
     {
-        Parent?.ApplyTemplateScopes(control, target);
+        OwnershipParent?.ApplyTemplateScopes(control, target);
 
         if (_templateScopes == null ||
             !_templateScopes.TryGetValue(typeof(T), out var configurations))
@@ -239,17 +262,32 @@ public abstract class UIElement : DynamicObject, INotifyPropertyChanged
 
     private UIContainer? _parent;
 
+    private List<UIElement>? _ownedRoots;
+
+    internal UIElement? SubrootOwner { get; private set; }
+
+    internal UIElement? OwnershipParent
+        => LogicalParent ?? SubrootOwner;
+
     internal long OwnershipVersion { get; private set; }
 
     public UIContainer? Parent
+        => _parent?.SubrootOwner != null
+            ? null
+            : _parent;
+
+    internal UIContainer? LogicalParent
     {
         get => _parent;
-        internal set
+        set
         {
             if (ReferenceEquals(_parent, value)) return;
 
             _parent = value;
             OwnershipVersion++;
+
+            if (value != null)
+                CollectionAcquisitionScope.Observe(this, value);
         }
     }
 
@@ -257,6 +295,149 @@ public abstract class UIElement : DynamicObject, INotifyPropertyChanged
     {
         _parent = parent;
         OwnershipVersion = ownershipVersion;
+    }
+
+    private void VerifyOwnershipMutation()
+    {
+        VerifyAccess();
+        ConditionalEvaluator.VerifyNotEvaluating();
+        Stylesheet.VerifyNotApplying();
+        UIElementCollection.VerifyNotApplyingReconciliation();
+    }
+
+    private void ValidateIncomingRoot(UIElement root)
+    {
+        ArgumentNullException.ThrowIfNull(root);
+
+        root.VerifySubtreeAccess();
+
+        CollectionAcquisitionScope.ValidateSubrootAcquisition(root, this);
+
+        if (root.LogicalParent != null ||
+            root.OwningWindow != null ||
+            root.SubrootOwner != null)
+            throw new LogicalContractException(
+                "The root already has logical ownership.");
+
+        if (root.IsMounted || root._mountCount != 0)
+            throw new LogicalContractException(
+                "Mounted roots cannot be acquired.");
+
+        for (UIElement? ancestor = this;
+            ancestor != null;
+            ancestor = ancestor.OwnershipParent)
+        {
+            if (ReferenceEquals(ancestor, root))
+                throw new LogicalContractException(
+                    "Circular ownership is not allowed.");
+        }
+    }
+
+    private void ValidateOutgoingRoot(UIElement root)
+    {
+        ArgumentNullException.ThrowIfNull(root);
+
+        if (!ReferenceEquals(root.SubrootOwner, this))
+            throw new LogicalContractException(
+                "The root does not belong to this component.");
+
+        root.VerifySubtreeAccess();
+
+        if (root.IsMounted || root._mountCount != 0)
+            throw new LogicalContractException(
+                "Owned roots must be unmounted before release.");
+    }
+
+    protected void AcquireSubroot(UIElement root)
+    {
+        VerifyOwnershipMutation();
+        ValidateIncomingRoot(root);
+
+        _ownedRoots ??= new();
+        _ownedRoots.Add(root);
+
+        root.SubrootOwner = this;
+        root.OwnershipVersion++;
+    }
+
+    protected void ReleaseSubroot(UIElement root)
+    {
+        VerifyOwnershipMutation();
+        ValidateOutgoingRoot(root);
+
+        _ownedRoots!.RemoveAll(
+            element => ReferenceEquals(element, root));
+
+        root.SubrootOwner = null;
+        root.OwnershipVersion++;
+    }
+
+    protected void ReplaceSubroot(
+        UIElement previous,
+        UIElement replacement)
+    {
+        VerifyOwnershipMutation();
+        ValidateOutgoingRoot(previous);
+
+        if (ReferenceEquals(previous, replacement)) return;
+
+        ValidateIncomingRoot(replacement);
+
+        int index = _ownedRoots!.FindIndex(
+            element => ReferenceEquals(element, previous));
+
+        _ownedRoots[index] = replacement;
+
+        previous.SubrootOwner = null;
+        previous.OwnershipVersion++;
+
+        replacement.SubrootOwner = this;
+        replacement.OwnershipVersion++;
+    }
+
+    protected void ReconcileSubroot(
+    UIContainer root,
+    IReadOnlyList<UIElement> children,
+    Action apply,
+    Action rollback,
+    Action commit,
+    UIElement? namedElement = null,
+    string? assignedName = null)
+    {
+        VerifyOwnershipMutation();
+
+        ArgumentNullException.ThrowIfNull(root);
+
+        if (!ReferenceEquals(root.SubrootOwner, this))
+            throw new LogicalContractException(
+                "The root does not belong to this component.");
+
+        root.Children.Reconcile(
+            children,
+            apply,
+            rollback,
+            commit,
+            namedElement,
+            assignedName,
+            authority: this);
+    }
+
+    protected virtual void OnSubrootDeferredDelete(
+    UIContainer root,
+    UIElement element)
+    { }
+
+    internal void RequestSubrootDeferredDelete(
+        UIContainer root,
+        UIElement element)
+    {
+        VerifyAccess();
+
+        if (!ReferenceEquals(root.SubrootOwner, this) ||
+            !ReferenceEquals(element.LogicalParent, root))
+            return;
+
+        OnSubrootDeferredDelete(root, element);
     }
 
     private readonly object _affinityLock = new();
@@ -268,19 +449,32 @@ public abstract class UIElement : DynamicObject, INotifyPropertyChanged
     internal bool IsRootMounted => _rootMountCount > 0;
 
     public bool IsMounted => IsRootMounted
-        || Parent?.IsMounted == true;
+        || LogicalParent?.IsMounted == true;
 
-    internal UIElement GetRoot() => Parent?.GetRoot() ?? this;
+    internal UIElement GetRoot()
+        => LogicalParent?.GetRoot() ?? this;
 
     internal UIWindow? OwningWindow { get; set; }
 
-    public UIWindow? Window => GetRoot().OwningWindow;
+    public UIWindow? Window
+    {
+        get
+        {
+            var root = GetRoot();
+
+            return root.SubrootOwner != null
+                ? root.SubrootOwner.Window
+                : root.OwningWindow;
+        }
+    }
 
     public UIApplication? Application => Window?.Application;
 
     public void InvalidateConditions()
     {
         VerifyAccess();
+        Stylesheet.VerifyNotApplying();
+        UIElementCollection.VerifyNotApplyingReconciliation();
         EvaluateIfMounted();
     }
 
@@ -343,6 +537,12 @@ public abstract class UIElement : DynamicObject, INotifyPropertyChanged
             foreach (UIElement child in container.Children)
                 child.VerifySubtreeAccess();
         }
+
+        if (_ownedRoots != null)
+        {
+            foreach (var root in _ownedRoots)
+                root.VerifySubtreeAccess();
+        }
     }
 
     protected internal void VerifyAccess()
@@ -352,21 +552,38 @@ public abstract class UIElement : DynamicObject, INotifyPropertyChanged
             if (_owningThread != null &&
                 _owningThread != Environment.CurrentManagedThreadId)
             {
-                throw new InvalidOperationException(
+                throw new LogicalContractException(
                     "Mounted FlowUI elements must be accessed from their owning UI thread.");
             }
         }
 
-        Parent?.VerifyAccess();
+        OwnershipParent?.VerifyAccess();
     }
 
-    public void Remove() => Parent?.Remove(this);
+    public void Remove()
+    {
+        VerifyAccess();
 
-    protected UIElement(string? name = null) => Name = name;
+        if (LogicalParent?.SubrootOwner != null)
+            throw new LogicalContractException(
+                "Owned root members must be removed through their owning component.");
+
+        LogicalParent?.Remove(this);
+    }
+
+    public UIElement(string? name = null)
+    {
+        ComponentConstruction.Validate(GetType());
+        Name = name;
+
+        CollectionAcquisitionScope.ObserveConstruction(this);
+    }
 
     protected virtual UIElement CreateClone()
-        => throw new NotSupportedException(
-            $"Cloning is not supported by '{GetType().Name}'.");
+        => GetType() == typeof(UIElement)
+            ? new UIElement()
+            : throw new NotSupportedException(
+                $"Cloning is not supported by '{GetType().Name}'.");
 
     internal UIElement CloneCore()
     {
@@ -405,7 +622,9 @@ public abstract class UIElement : DynamicObject, INotifyPropertyChanged
 
         clone.VerifyAccess();
 
-        if (clone.Parent != null || clone.OwningWindow != null)
+        if (clone.LogicalParent != null ||
+            clone.OwningWindow != null ||
+            clone.SubrootOwner != null)
             throw new InvalidOperationException(
                 "A clone cannot have existing ownership.");
 
@@ -423,6 +642,7 @@ public abstract class UIElement : DynamicObject, INotifyPropertyChanged
     private void CopyDeclarationsTo(UIElement clone)
     {
         clone._name = _name;
+        clone.ExplicitSolution = ExplicitSolution;
 
         clone._tags = _tags == null
             ? null
@@ -471,7 +691,13 @@ public abstract class UIElement : DynamicObject, INotifyPropertyChanged
             VerifyAccess();
 
             if (Equals(_name, value)) return;
-            Parent?.Children.ValidateName(value, this);
+            Stylesheet.VerifyNotApplying();
+            UIElementCollection.VerifyNotApplyingReconciliation();
+            if (LogicalParent?.SubrootOwner != null)
+                throw new InvalidOperationException(
+                    "Owned root member names must be changed through their owning component.");
+
+            LogicalParent?.Children.ValidateName(value, this);
             _name = value;
             OnPropertyChanged();
         }
@@ -558,7 +784,8 @@ public abstract class UIElement : DynamicObject, INotifyPropertyChanged
             VerifyAccess();
 
             if (_predicate == value) return;
-
+            Stylesheet.VerifyNotApplying();
+            UIElementCollection.VerifyNotApplyingReconciliation();
             var previous = _predicate;
             _predicate = value;
 

@@ -6,9 +6,11 @@ namespace FlowUI.WinUI.Core;
 public abstract class Stylesheet
 {
     private sealed record StylesheetRule(
-        Type NativeType,
-        Action<object> Configure,
-        Func<UIElement, bool>? Predicate);
+        Type? NativeType,
+        Action<object>? Configure,
+        Func<UIElement, bool>? Predicate,
+        Type? ComponentType = null,
+        Action<UIElement>? ConfigureComponent = null);
 
     private readonly List<StylesheetRule> _rules = new();
     private readonly List<Convention> _conventions = new();
@@ -92,6 +94,73 @@ public abstract class Stylesheet
             TemplateRegistry.Get(key), predicate, key.Name);
     }
 
+    // Combined component and native rules
+
+    protected Convention Rule<TComponent, TNative>(
+        string explanation,
+        Action<TComponent>? configure = null,
+        Action<TNative>? native = null,
+        Func<UIElement, bool>? predicate = null)
+        where TComponent : UIElement
+        where TNative : Microsoft.UI.Xaml.FrameworkElement
+    {
+        var rule = CreateCombinedRule(configure, native, predicate);
+
+        if (string.IsNullOrWhiteSpace(explanation))
+            throw ConventionException<TNative>(
+                predicate, null,
+                "requires a non-empty convention explanation.");
+
+        var convention = new Convention(
+            _rules.Count + 1,
+            rule.NativeType,
+            null,
+            predicate != null,
+            explanation,
+            rule.ComponentType,
+            configure != null,
+            native != null);
+
+        _rules.Add(rule);
+        _conventions.Add(convention);
+
+        return convention;
+    }
+
+    protected void Rule<TComponent, TNative>(
+        Action<TComponent>? configure = null,
+        Action<TNative>? native = null,
+        Func<UIElement, bool>? predicate = null)
+        where TComponent : UIElement
+        where TNative : Microsoft.UI.Xaml.FrameworkElement
+    {
+        if (ConventionsEnabled)
+            throw ConventionException<TNative>(
+                predicate, null,
+                "requires convention documentation.");
+
+        _rules.Add(CreateCombinedRule(configure, native, predicate));
+    }
+
+    private static StylesheetRule CreateCombinedRule<TComponent, TNative>(
+        Action<TComponent>? configure,
+        Action<TNative>? native,
+        Func<UIElement, bool>? predicate)
+        where TComponent : UIElement
+        where TNative : Microsoft.UI.Xaml.FrameworkElement
+    {
+        if (configure == null && native == null)
+            throw new ArgumentException(
+                "A stylesheet rule requires at least one configuration action.");
+
+        return new StylesheetRule(
+            native != null ? typeof(TNative) : null,
+            native != null ? control => native((TNative)control) : null,
+            predicate,
+            typeof(TComponent),
+            configure != null ? component => configure((TComponent)component) : null);
+    }
+
     // Convention enforcement
 
     private InvalidOperationException ConventionException<TNative>(
@@ -110,6 +179,24 @@ public abstract class Stylesheet
 
     // Registration
 
+    private static StylesheetRule CreateRule<T>(
+    Action<T> configure,
+    Func<UIElement, bool>? predicate)
+    {
+        if (typeof(UIElement).IsAssignableFrom(typeof(T)))
+            return new StylesheetRule(
+                null,
+                null,
+                predicate,
+                typeof(T),
+                component => configure((T)(object)component));
+
+        return new StylesheetRule(
+            typeof(T),
+            control => configure((T)control),
+            predicate);
+    }
+
     private Convention RegisterRule<TNative>(
         Action<TNative> configure,
         Func<UIElement, bool>? predicate,
@@ -123,17 +210,19 @@ public abstract class Stylesheet
                 predicate, templateName,
                 "requires a non-empty convention explanation.");
 
+        var rule = CreateRule(configure, predicate);
+
         var convention = new Convention(
             _rules.Count + 1,
-            typeof(TNative),
+            rule.NativeType,
             templateName,
             predicate != null,
-            explanation);
+            explanation,
+            rule.ComponentType,
+            rule.ConfigureComponent != null,
+            rule.Configure != null);
 
-        _rules.Add(new StylesheetRule(
-            typeof(TNative),
-            control => configure((TNative)control),
-            predicate));
+        _rules.Add(rule);
 
         _conventions.Add(convention);
 
@@ -152,30 +241,77 @@ public abstract class Stylesheet
 
         ArgumentNullException.ThrowIfNull(configure);
 
-        _rules.Add(new StylesheetRule(
-            typeof(TNative),
-            control => configure((TNative)control),
-            predicate));
+        _rules.Add(CreateRule(configure, predicate));
+    }
+
+    [ThreadStatic]
+    private static int _applicationDepth;
+
+    internal static void VerifyNotApplying()
+    {
+        if (_applicationDepth > 0)
+            throw new LogicalContractException(
+                "Structural mutations during stylesheet application are not supported.");
+    }
+
+    private static void ExecuteConfiguration(Action action)
+    {
+        _applicationDepth++;
+
+        try
+        {
+            ReactiveEffect.Untracked(action);
+        }
+        finally
+        {
+            _applicationDepth--;
+        }
     }
 
     // Application
 
-    internal void Apply<TNative>(
-        TNative control,
-        UIElement target)
+    internal Action<object, Type> Prepare(UIElement target)
     {
         target.VerifyAccess();
 
+        var matched = new HashSet<StylesheetRule>(ReferenceEqualityComparer.Instance);
+
         foreach (var rule in _rules)
         {
-            if (rule.NativeType != typeof(TNative))
+            if (rule.ComponentType == null ||
+                !rule.ComponentType.IsInstanceOfType(target))
                 continue;
 
-            ReactiveEffect.Untracked(() =>
+            ExecuteConfiguration(() =>
             {
-                if (rule.Predicate?.Invoke(target) != false)
-                    rule.Configure(control!);
+                if (rule.Predicate?.Invoke(target) == false)
+                    return;
+
+                matched.Add(rule);
+                rule.ConfigureComponent?.Invoke(target);
             });
         }
+
+        return (control, nativeType) =>
+        {
+            target.VerifyAccess();
+
+            foreach (var rule in _rules)
+            {
+                if (rule.Configure == null ||
+                    rule.NativeType != nativeType)
+                    continue;
+
+                ExecuteConfiguration(() =>
+                {
+                    bool applies = rule.ComponentType != null
+                        ? matched.Contains(rule)
+                        : rule.Predicate?.Invoke(target) != false;
+
+                    if (applies)
+                        rule.Configure(control);
+                });
+            }
+        };
     }
 }

@@ -11,14 +11,14 @@ public static class CustomComponentsView
         var counter = new UICounter();
 
         return new UIStack().Tag("Section")
-            .Add(new UIText("Custom components").Tag("Heading"))
-            .Add(new UIText(
+            .With(new UIText("Custom components").Tag("Heading"))
+            .With(new UIText(
                 "Custom components participate in the same rendering and lifecycle contracts as built-in components."
             ).Tag("Caption"))
-            .Add(counter)
-            .Add(new UIText("").Native(x =>
+            .With(counter)
+            .With(new UIText("").Native(x =>
                 x.Text = $"Observed count: {counter.Count.Value}"))
-            .Add(new UIButton("Reset counter",
+            .With(new UIButton("Reset counter",
                 () => counter.Count.Value = 0));
     }
 }
