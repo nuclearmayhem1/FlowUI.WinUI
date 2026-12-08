@@ -10,6 +10,7 @@ public static class FieldCommitmentPlayground
     public static UIStack Create()
         => new UIStack
         {
+
         new UIText("Field Commitment Playground")
             .Native(n => n.FontSize = 28),
 

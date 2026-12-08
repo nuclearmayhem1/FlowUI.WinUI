@@ -38,6 +38,7 @@ public static class UIGridNativeLayoutTest
             Group("VII - Conditional lifecycle", Conditions);
             Group("VIII - Rollback and layout mutation", Recovery);
             Group("IX - Child host movement failure", Movement);
+            Group("X - Member representation layout", RepresentationLayout);
         }
         finally { WinUIRenderer.ErrorMode = previous; }
         _result.Duration = watch.Elapsed;
@@ -331,5 +332,78 @@ public static class UIGridNativeLayoutTest
         public void Insert(int index,FrameworkElement child)
         {if(FailInsert>0){FailInsert--;throw new InvalidOperationException("Injected insertion failure");}Entries.Insert(index,child);}
         public void Remove(FrameworkElement child)=>Entries.Remove(child);
+    }
+
+    private static void RepresentationLayout()
+    {
+        void Verify(string name, FlowElement[,] cells)
+        {
+            var grid = new UIFlexGrid(cells);
+
+            Mounted(grid, surface =>
+            {
+                Layout(surface, 300, 200);
+
+                Check(
+                    surface.Children.Count == 6,
+                    $"{name}: six member hosts");
+
+                Check(
+                    Near(surface.ActualWidth, 300) &&
+                    Near(surface.ActualHeight, 200),
+                    $"{name}: surface arranged " +
+                    $"({surface.ActualWidth}, {surface.ActualHeight})");
+
+                for (int i = 0; i < surface.Children.Count; i++)
+                {
+                    var host = (Panel)surface.Children[i];
+
+                    int row = i / 3;
+                    int column = i % 3;
+
+                    Slot(
+                        host,
+                        column * 100,
+                        row * 100,
+                        100,
+                        100,
+                        $"{name}: member [{row},{column}]");
+
+                    Debug.WriteLine(
+                        $"{name}: member [{row},{column}]" +
+                        $" | Native: {host.Children[0].GetType().Name}" +
+                        $" | Desired: {host.DesiredSize}" +
+                        $" | Actual: {host.ActualWidth} x {host.ActualHeight}" +
+                        $" | Visibility: {host.Visibility}");
+                }
+            });
+        }
+
+
+        // A — Probe-only baseline
+
+        Verify("Probe-only", new FlowElement[,]
+        {
+        { new Probe(), new Probe(), new Probe() },
+        { new Probe(), new Probe(), new Probe() }
+        });
+
+
+        // B — Text-only reproduction
+
+        Verify("Text-only", new FlowElement[,]
+        {
+        { new UIText("11"), new UIText("12"), new UIText("13") },
+        { new UIText("21"), new UIText("22"), new UIText("23") }
+        });
+
+
+        // C — Mixed native representations
+
+        Verify("Mixed", new FlowElement[,]
+        {
+        { new Probe(), new UIText("12"), new Probe() },
+        { new UIText("21"), new Probe(), new UIText("23") }
+        });
     }
 }

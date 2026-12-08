@@ -440,6 +440,32 @@ public class UIElement : DynamicObject, INotifyPropertyChanged
         OnSubrootDeferredDelete(root, element);
     }
 
+    protected virtual void OnSubrootAcquisitionRelease(
+    UIContainer root,
+    UIElement element)
+    {
+        throw new LogicalContractException(
+            "The owning component does not support " +
+            "source acquisition release.");
+    }
+
+    internal void RequestSubrootAcquisitionRelease(
+        UIContainer root,
+        UIElement element)
+    {
+        VerifyOwnershipMutation();
+
+        if (!ReferenceEquals(root.SubrootOwner, this))
+            throw new LogicalContractException(
+                "The subroot does not belong to this component.");
+
+        if (!ReferenceEquals(element.LogicalParent, root))
+            throw new LogicalContractException(
+                "The source component does not belong to the subroot.");
+
+        OnSubrootAcquisitionRelease(root, element);
+    }
+
     private readonly object _affinityLock = new();
 
     private int? _owningThread;

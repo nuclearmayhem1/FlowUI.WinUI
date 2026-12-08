@@ -8,6 +8,7 @@ using FlowUI.WinUI.Core.Component.Solution;
 using static FlowUI.WinUI.Core.Component.ExpressionExtensions;
 using Expression = FlowUI.WinUI.Core.Component.ExpressionExtensions;
 using FlowUI.WinUI.Solutions;
+using FlowUI.WinUI.Core.Component.Field;
 
 namespace FlowUI.WinUI.Tests;
 
@@ -121,8 +122,22 @@ public static class LiftedExpressionTest
                 Check(!ReferenceEquals(clone.Source, wrapper.Source), "Clone independent source");
             }
             var source = new[] { 1, 2 };
-            var field = new UIStack().Add(~L(source)) as UIField;
-            Check(field?.ValueType == typeof(int[]) && ReferenceEquals(field.Value, source), "Alternate collection remains one field");
+            var alternateExpression = ~L(source);
+
+            var alternate = new UIStack().Add(alternateExpression)
+                as UICollection1D<int>;
+
+            Check(alternate != null &&
+                ReferenceEquals(alternate.Source, source),
+                "Alternate collection retains typed wrapper and source");
+
+            Check(ReferenceEquals(
+                alternate?.Solution, WrapSolution.Declaration),
+                "Alternate collection selects Wrap");
+
+            Check(ReferenceEquals(
+                alternate?.Parameters, alternateExpression.Parameters),
+                "Alternate collection retains parameters");
             int calls = 0; ExpressionParameters? seen = null;
             var solution = new SolutionDeclaration<int, UIText>("lift-test-member", (n, context) => { calls++; seen = context.Parameters; return new UIText(n.ToString()); });
             SolutionRegistry.SetDefault(SolutionPattern.Exact<int>(), solution);
@@ -152,6 +167,310 @@ public static class LiftedExpressionTest
             var component = new UIText("identity");
             Check(ReferenceEquals(root.Add(component), component), "Ordinary identity");
         });
+
+        Group("09 - Lift shorthand", () =>
+        {
+            var integer = 5.L;
+
+            Check(integer.Value == 5 && !integer.IsAlternate,
+                "Integer lift property");
+
+            Check("hello".L.Value == "hello",
+                "String lift property");
+
+            Check(false.L.Value == false,
+                "Boolean lift property");
+
+            Check(2.5.L.Value == 2.5,
+                "Double lift property");
+
+            Check(ReferenceEquals(integer, integer.L),
+                "Repeated property lift preserves identity");
+
+            var bounded = 0 <= 5.L <= 10;
+
+            Check(Bounds(bounded.Parameters),
+                "Property lift supports constraints");
+
+            Check(ReferenceEquals(bounded, bounded.L),
+                "Property lift preserves constrained expression");
+
+            var alternate = ~bounded.L;
+
+            Check(alternate.IsAlternate &&
+                alternate.Value == 5 &&
+                Bounds(alternate.Parameters),
+                "Property lift supports alternate constraints");
+
+            var commitment = !alternate.L;
+
+            Check(commitment.IsAlternate &&
+                commitment.Parameters.IsAlternateCommitment &&
+                Bounds(commitment.Parameters),
+                "Property lift supports alternate commitment");
+
+            Check(ReferenceEquals(commitment, commitment.L),
+                "Property lift preserves complete expression");
+
+            var root = new UIStack
+    {
+        5,
+        5.L,
+        ~5.L,
+        !~5.L,
+        0 <= ~5.L <= 10
+    };
+
+            Check(root.Children.Count == 5,
+                "Property lift initializer composition");
+
+            Check(root.Children[0] is UIText,
+                "Ordinary integer display");
+
+            Check(root.Children[1] is UIText,
+                "Lifted integer display");
+
+            Check(root.Children[2] is UIField field &&
+                Equals(field.Value, 5),
+                "Alternate integer field");
+
+            Check(root.Children[3] is UIField committed &&
+                committed.Parameters.IsAlternateCommitment,
+                "Alternate commitment field");
+
+            Check(root.Children[4] is UIField constrained &&
+                Bounds(constrained.Parameters),
+                "Constrained integer field");
+
+            int[] array = { 1, 2 };
+            int[,] matrix = { { 1, 2 }, { 3, 4 } };
+
+            Check(ReferenceEquals(array.L.Value, array),
+                "Property lift preserves array identity");
+
+            Check(ReferenceEquals(matrix.L.Value, matrix),
+                "Property lift preserves matrix identity");
+
+            Check(root.Add(~array.L) is UICollection1D<int>,
+                "Property lift alternate array");
+
+            Check(root.Add(~matrix.L) is UICollection2D<int>,
+                "Property lift alternate matrix");
+
+            Check(~50 == -51,
+                "Ordinary CLR complement unchanged");
+        });
+
+        Group("10 - Inferred collection lifting", () =>
+        {
+            LiftedExpression<int[]> integers = L([1, 2, 3]);
+            LiftedExpression<int[]> canonical = Lift([1, 2, 3]);
+            LiftedExpression<string[]> strings = L(["a", "b"]);
+            LiftedExpression<bool[]> booleans = L([true, false]);
+            LiftedExpression<double[]> doubles = L([1.5, 2.5]);
+
+            Check(integers.Value.SequenceEqual(new[] { 1, 2, 3 }),
+                "L infers integer array");
+
+            Check(canonical.Value.SequenceEqual(new[] { 1, 2, 3 }),
+                "Lift infers integer array");
+
+            Check(strings.Value.SequenceEqual(new[] { "a", "b" }),
+                "L infers string array");
+
+            Check(booleans.Value.SequenceEqual(new[] { true, false }),
+                "L infers boolean array");
+
+            Check(doubles.Value.SequenceEqual(new[] { 1.5, 2.5 }),
+                "L infers double array");
+
+            Check(!integers.IsAlternate && !canonical.IsAlternate,
+                "Inferred lifting retains default interpretation");
+
+            var alternate = ~L([1, 2, 3]);
+
+            Check(alternate.IsAlternate &&
+                alternate.Value.SequenceEqual(new[] { 1, 2, 3 }),
+                "Inferred collection supports alternate operator");
+
+            int[] source = [1, 2, 3];
+
+            LiftedExpression<int[]>[] expressions =
+            {
+        Lift(source),
+        L(source),
+        source.Lift(),
+        source.L
+    };
+
+            foreach (var expression in expressions)
+            {
+                Check(ReferenceEquals(expression.Value, source),
+                    "Lifting entry point preserves array identity");
+
+                Check(ReferenceEquals(
+                    expression.Parameters, integers.Parameters),
+                    "Lifting entry point uses shared empty parameters");
+
+                Check(!expression.IsAlternate,
+                    "Lifting entry point retains default interpretation");
+
+                Check((~expression).IsAlternate,
+                    "Lifting entry point supports alternate interpretation");
+            }
+
+            Check(ReferenceEquals(integers, L(integers)),
+                "Repeated L preserves collection expression");
+
+            Check(ReferenceEquals(integers, Lift(integers)),
+                "Repeated Lift preserves collection expression");
+
+            Check(ReferenceEquals(integers, integers.Lift()),
+                "Repeated extension Lift preserves collection expression");
+
+            Check(ReferenceEquals(integers, integers.L),
+                "Repeated property lift preserves collection expression");
+
+            Check(L<int[]>([]).Value.Length == 0,
+                "Explicitly typed empty collection via L");
+
+            Check(Lift<int[]>([]).Value.Length == 0,
+                "Explicitly typed empty collection via Lift");
+
+            int[,] matrix = { { 1, 2 }, { 3, 4 } };
+
+            Check(ReferenceEquals(L(matrix).Value, matrix),
+                "Array overload does not interfere with matrix lifting");
+
+            Check(ReferenceEquals(Lift(matrix).Value, matrix),
+                "Canonical overload does not interfere with matrix lifting");
+        });
+
+        Group("11 - Fluent implementation selection", () =>
+        {
+            var first = new FieldImplementation<int>(
+                c => new UIText("First"),
+                c => new UIText("First"));
+
+            var second = new FieldImplementation<int>(
+                c => new UIText("Second"),
+                c => new UIText("Second"));
+
+            var original = 5.L;
+
+            LiftedExpression<int>[] expressions =
+            {
+        5.Implementation(first),
+        5.Imp(first),
+        original.Implementation(first),
+        original.Imp(first)
+    };
+
+            foreach (var expression in expressions)
+            {
+                Check(expression.Value == 5,
+                    "Implementation selection preserves subject");
+
+                Check(!expression.IsAlternate,
+                    "Implementation selection preserves interpretation");
+
+                Check(ReferenceEquals(
+                    expression.Parameters.Implementation, first),
+                    "Implementation selection retains declaration");
+
+                Check(!expression.Parameters.IsAlternateCommitment,
+                    "Implementation selection preserves commitment");
+            }
+
+            Check(original.Parameters.Implementation == null,
+                "Original expression remains unchanged");
+
+            var selected = original.Imp(first);
+
+            Check(!ReferenceEquals(
+                selected.Parameters, original.Parameters),
+                "Implementation selection creates parameter snapshot");
+
+            var replaced = selected.Imp(second);
+
+            Check(ReferenceEquals(
+                replaced.Parameters.Implementation, second),
+                "Last implementation selection wins");
+
+            Check(ReferenceEquals(
+                selected.Parameters.Implementation, first),
+                "Previous implementation snapshot remains unchanged");
+
+            var repeated = selected.Imp(first);
+
+            Check(ReferenceEquals(
+                repeated.Parameters, selected.Parameters),
+                "Repeated implementation reuses parameter snapshot");
+
+            LiftedExpression<int>[] ordered =
+            {
+        0 <= ~5.Imp(first) <= 10,
+        (0 <= ~5.L <= 10).Imp(first),
+        ~(0 <= 5.L <= 10).Imp(first),
+        (~5.L).Implementation(first)
+            .GreaterThanOrEqual(0)
+            .LessThanOrEqual(10)
+    };
+
+            foreach (var expression in ordered)
+            {
+                Check(expression.IsAlternate &&
+                    expression.Value == 5,
+                    "Implementation ordering preserves interpretation");
+
+                Check(Bounds(expression.Parameters),
+                    "Implementation ordering preserves constraints");
+
+                Check(ReferenceEquals(
+                    expression.Parameters.Implementation, first),
+                    "Implementation ordering preserves declaration");
+            }
+
+            LiftedExpression<int>[] committed =
+            {
+        !~5.Imp(first),
+        (!~5.L).Imp(first),
+        !(~5.L).Implementation(first)
+    };
+
+            foreach (var expression in committed)
+            {
+                Check(expression.IsAlternate &&
+                    expression.Parameters.IsAlternateCommitment,
+                    "Implementation and commitment remain independent");
+
+                Check(ReferenceEquals(
+                    expression.Parameters.Implementation, first),
+                    "Commitment preserves implementation");
+            }
+
+            var complete = !(0 <= ~5.Imp(first) <= 10);
+            var updated = complete.Imp(second);
+
+            Check(updated.IsAlternate &&
+                updated.Parameters.IsAlternateCommitment &&
+                Bounds(updated.Parameters),
+                "Replacing implementation preserves other parameters");
+
+            Check(ReferenceEquals(
+                updated.Parameters.Implementation, second),
+                "Complete expression accepts replacement");
+
+            Check(ReferenceEquals(complete, complete.L),
+                "Property lift preserves implementation expression");
+
+            Check(ReferenceEquals(complete, L(complete)),
+                "Static lift preserves implementation expression");
+
+            Check(ReferenceEquals(complete, complete.Lift()),
+                "Extension lift preserves implementation expression");
+        });
+
         _result.Duration = watch.Elapsed;
         return _result;
     }

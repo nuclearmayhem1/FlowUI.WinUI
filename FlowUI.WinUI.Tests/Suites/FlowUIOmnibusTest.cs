@@ -10,6 +10,7 @@ using System.Diagnostics;
 using System.Linq;
 using System.Threading.Tasks;
 using FlowUI.WinUI.Templates;
+using WrapPanel = CommunityToolkit.WinUI.Controls.WrapPanel;
 
 namespace FlowUI.WinUI.Tests;
 
@@ -344,6 +345,119 @@ public static class FlowUIOmnibusTest
                 Check("UISlider renders Slider", children[4] is Slider);
                 Check("UIProgress renders ProgressBar", children[5] is ProgressBar);
                 Check("Generic native fallback", children[6] is CalendarView);
+            }
+
+            // ========================================
+            // UIWRAP
+            // ========================================
+
+            Section("UIWrap");
+
+            {
+                var root = new UIWrap();
+
+                Check("UIWrap default orientation",
+                    root.Orientation.Value == UIOrientation.Vertical);
+
+                var first = new UIText("A");
+                var second = new UIText("B");
+                var third = new UIText("C");
+
+                root.Add(first);
+                root.Add(third);
+
+                root.Native(x =>
+                {
+                    x.HorizontalSpacing = 8;
+                    x.VerticalSpacing = 12;
+                    x.Padding = new Thickness(4);
+                });
+
+                var native = MountNative<WrapPanel>(root);
+
+                string Order() => string.Join(",",
+                    native.Children.OfType<TextBlock>().Select(x => x.Text));
+
+                Check("UIWrap native orientation",
+                    native.Orientation == Orientation.Vertical);
+
+                Check("UIWrap initial child order",
+                    Order() == "A,C");
+
+                Check("UIWrap native styling",
+                    native.HorizontalSpacing == 8 &&
+                    native.VerticalSpacing == 12 &&
+                    native.Padding.Left == 4);
+
+                var firstNative = native.Children[0];
+
+                root.Orientation.Value = UIOrientation.Horizontal;
+
+                Check("UIWrap reactive orientation",
+                    native.Orientation == Orientation.Horizontal);
+
+                Check("UIWrap orientation preserves child identity",
+                    ReferenceEquals(firstNative, native.Children[0]));
+
+                root.Children.Insert(1, second);
+
+                Check("UIWrap child insertion",
+                    Order() == "A,B,C");
+
+                root.Children.Move(0, 2);
+
+                Check("UIWrap child movement",
+                    Order() == "B,C,A");
+
+                Check("UIWrap movement preserves child identity",
+                    ReferenceEquals(firstNative, native.Children[2]));
+
+                second.Remove();
+
+                Check("UIWrap child removal",
+                    Order() == "C,A");
+
+                bool visible = false;
+
+                root.Add(new UIText("Conditional").When(() => visible));
+
+                Check("UIWrap excludes ineligible child",
+                    Order() == "C,A");
+
+                visible = true;
+                root.InvalidateConditions();
+
+                Check("UIWrap includes eligible child",
+                    Order() == "C,A,Conditional");
+
+                visible = false;
+                root.InvalidateConditions();
+
+                Check("UIWrap removes ineligible child",
+                    Order() == "C,A");
+
+                var clone = (UIWrap)root.Clone();
+
+                Check("UIWrap clone preserves orientation",
+                    clone.Orientation.Value == UIOrientation.Horizontal);
+
+                Check("UIWrap clone preserves composition",
+                    clone.Children.Count == root.Children.Count);
+
+                Check("UIWrap clone has independent children",
+                    !ReferenceEquals(clone.Children[0], root.Children[0]));
+
+                root.Clear();
+
+                Check("UIWrap native collection cleared",
+                    native.Children.Count == 0);
+
+                UnmountNative(native);
+
+                root.Orientation.Value = UIOrientation.Vertical;
+
+                Check("UIWrap releases orientation subscription",
+                    native.Orientation == Orientation.Horizontal);
             }
 
             // ========================================

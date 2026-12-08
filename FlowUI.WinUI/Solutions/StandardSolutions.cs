@@ -27,6 +27,9 @@ internal static class StandardSolutions
         RegisterGeneral(StackSolution.Declaration);
         RegisterGeneral(GridSolution.Declaration);
 
+        RegisterAvailable(WrapSolution.Declaration);
+        RegisterAvailable(FlexGridSolution.Declaration);
+
         SolutionRegistry.Register(NullSolution.Declaration);
 
         RegisterDefault(PrimitiveSolutions.String);
@@ -61,12 +64,18 @@ internal static class StandardSolutions
         RegisterDefault(PrimitiveSolutions.Guid);
     }
 
-    private static void RegisterGeneral(
+    private static void RegisterAvailable(
         SolutionDeclaration solution)
     {
         _standardDeclarations.Add(solution);
 
         SolutionRegistry.Register(solution);
+    }
+
+    private static void RegisterGeneral(
+        SolutionDeclaration solution)
+    {
+        RegisterAvailable(solution);
 
         SolutionRegistry.SetGeneral(
             solution.Pattern, solution);

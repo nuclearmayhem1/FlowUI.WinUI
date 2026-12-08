@@ -101,7 +101,17 @@ internal sealed class SolutionPipeline
     {
         if (source is ILiftedExpression lifted)
         {
-            if (lifted.IsAlternate) return CompositionResolver.CreateAlternate(lifted);
+            if (lifted.IsAlternate)
+            {
+                var alternateSolution =
+                    CompositionResolver.GetAlternateCollectionSolution(lifted);
+
+                if (alternateSolution == null)
+                    return CompositionResolver.CreateAlternate(lifted);
+
+                explicitSolution ??= alternateSolution;
+            }
+
             source = lifted.Value;
             declaredType = lifted.ValueType;
             parameters = lifted.Parameters;

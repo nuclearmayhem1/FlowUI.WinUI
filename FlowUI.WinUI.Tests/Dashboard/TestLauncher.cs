@@ -2,6 +2,8 @@
 using FlowUI.WinUI.Components;
 using FlowUI.WinUI.Core;
 using Microsoft.UI.Xaml;
+using FlowElement = FlowUI.WinUI.Core.UIElement;
+using static FlowUI.WinUI.Core.Component.ExpressionExtensions;
 
 namespace FlowUI.WinUI.Tests;
 
@@ -28,12 +30,7 @@ public sealed class TestLauncher
                 .Native(x => x.HorizontalAlignment =
                     HorizontalAlignment.Stretch),
 
-            new UIText("Interactively verify field implementations.")
-
-        }.Native(x =>
-        {
-            x.Padding = new Thickness(24);
-            x.Spacing = 12;
-        });
+            new UIText("Interactively verify field implementations."),
+        };
     }
 }

@@ -79,6 +79,7 @@ internal sealed class GridLayoutPanel : Panel
 
     protected override Size MeasureOverride(Size availableSize)
     {
+
         var geometry = _resolveGeometry();
 
         bool unboundedX =

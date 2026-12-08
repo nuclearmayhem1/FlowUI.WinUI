@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using FlowUI.WinUI.Core.Component.Field;
 
 namespace FlowUI.WinUI.Core.Component;
 
@@ -9,16 +10,35 @@ public sealed partial class ExpressionParameters
     private readonly object?[][] _values;
 
     internal ExpressionParameters() => _values = new object?[6][];
-    private ExpressionParameters(object?[][] values, bool isAlternateCommitment)
+    private ExpressionParameters(
+        object?[][] values,
+        bool isAlternateCommitment,
+        FieldImplementation? implementation)
     {
         _values = values;
         IsAlternateCommitment = isAlternateCommitment;
+        Implementation = implementation;
     }
 
     public bool IsAlternateCommitment { get; }
 
+    public FieldImplementation? Implementation { get; }
+
+    internal ExpressionParameters WithImplementation(
+        FieldImplementation implementation)
+    {
+        ArgumentNullException.ThrowIfNull(implementation);
+
+        return ReferenceEquals(Implementation, implementation)
+            ? this
+            : new ExpressionParameters(
+                _values, IsAlternateCommitment, implementation);
+    }
+
     internal ExpressionParameters WithAlternateCommitment()
-        => IsAlternateCommitment ? this : new ExpressionParameters(_values, true);
+        => IsAlternateCommitment
+            ? this
+            : new ExpressionParameters(_values, true, Implementation);
 
     internal ExpressionParameters Add(int index, object? value)
     {
@@ -29,7 +49,7 @@ public sealed partial class ExpressionParameters
             int comparison = comparable.CompareTo(value);
             if (index < 2 ? comparison <= 0 : comparison >= 0) return this;
             values[index] = new[] { value };
-            return new ExpressionParameters(values, IsAlternateCommitment);
+            return new ExpressionParameters(values, IsAlternateCommitment, Implementation);
         }
         foreach (var existing in previous)
             if (Equals(existing, value)) return this;
@@ -37,7 +57,7 @@ public sealed partial class ExpressionParameters
         Array.Copy(previous, next, previous.Length);
         next[previous.Length] = value;
         values[index] = next;
-        return new ExpressionParameters(values, IsAlternateCommitment);
+        return new ExpressionParameters(values, IsAlternateCommitment, Implementation);
     }
 
     private IReadOnlyList<object?> Get(int index) => Array.AsReadOnly(_values[index] ?? Array.Empty<object?>());

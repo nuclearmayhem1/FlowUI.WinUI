@@ -12,6 +12,11 @@ using FlowUI.WinUI.Rendering;
 using FlowUI.WinUI.Solutions;
 using Microsoft.UI.Xaml.Controls;
 using FlowElement = FlowUI.WinUI.Core.UIElement;
+using static FlowUI.WinUI.Core.Component.ExpressionExtensions;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Media;
+using FlowUI.WinUI.Core.Component.GridLayout;
+using FlowUI.WinUI.Core.Component.Collection;
 
 namespace FlowUI.WinUI.Tests;
 
@@ -43,6 +48,7 @@ public static class CompositionSolutionTest
         try
         {
             LogicalErrorPolicy.ErrorMode = LogicalErrorMode.Show;
+            Group("25 - Alternate FlexGrid presentation", Test25);
             Group("01 - Declarations and patterns", Test1);
             Group("02 - Registry and precedence", Test2);
             Group("03 - Protected contracts", Test3);
@@ -65,6 +71,10 @@ public static class CompositionSolutionTest
             Group("20 - Template propagation", Test20);
             Group("21 - Reentrant resolution", Test21);
             Group("22 - Combined stress", Test22);
+            Group("23 - Alternate structural solutions", Test23);
+            Group("24 - Alternate collection lifecycle", Test24);
+            Group("26 - Acquisition release bookkeeping", Test26);
+            Group("27 - FlexGrid acquisition lifecycle", Test27);
         }
         finally { LogicalErrorPolicy.ErrorMode = previous; }
         _result.Duration = watch.Elapsed;
@@ -414,4 +424,827 @@ public static class CompositionSolutionTest
             Check(Same(nested.Parent, root), "Ownership iteration " + i);
         }
     }
+
+    private static void Test23()
+    {
+        Check(Same(
+            SolutionRegistry.Get("Wrap"),
+            WrapSolution.Declaration),
+            "Wrap registered");
+
+        Check(Same(
+            SolutionRegistry.Get("FlexGrid"),
+            FlexGridSolution.Declaration),
+            "FlexGrid registered");
+
+        var root = new UIStack();
+
+        int[] array = { 1, 2, 3 };
+        int[,] matrix = { { 1, 2 }, { 3, 4 } };
+
+        var ordinaryArray = root.Add(array);
+        var ordinaryMatrix = root.Add(matrix);
+
+        Check(ordinaryArray.Solution == null,
+            "Ordinary array retains default resolution");
+
+        Check(ordinaryMatrix.Solution == null,
+            "Ordinary matrix retains default resolution");
+
+        var explicitWrap = root.Add(
+            array.SetExplicit(WrapSolution.Declaration));
+
+        var explicitFlexGrid = root.Add(
+            matrix.SetExplicit(FlexGridSolution.Declaration));
+
+        Check(Same(explicitWrap.Solution, WrapSolution.Declaration),
+            "Explicit Wrap selection");
+
+        Check(Same(explicitFlexGrid.Solution, FlexGridSolution.Declaration),
+            "Explicit FlexGrid selection");
+
+        var alternateArray = root.Add(~array.L) as UICollection1D<int>;
+        var alternateMatrix = root.Add(~matrix.L) as UICollection2D<int>;
+
+        Check(alternateArray != null,
+            "Alternate array retains typed wrapper");
+
+        Check(alternateMatrix != null,
+            "Alternate matrix retains typed wrapper");
+
+        Check(Same(alternateArray?.Source, array),
+            "Alternate array source identity");
+
+        Check(Same(alternateMatrix?.Source, matrix),
+            "Alternate matrix source identity");
+
+        Check(Same(alternateArray?.Solution, WrapSolution.Declaration),
+            "Alternate array selects Wrap");
+
+        Check(Same(alternateMatrix?.Solution, FlexGridSolution.Declaration),
+            "Alternate matrix selects FlexGrid");
+
+        IList<int> list = new List<int> { 1, 2 };
+        IReadOnlyList<int> readOnly = new List<int> { 3, 4 };
+        IEnumerable<int> enumerable = Enumerable.Range(1, 3);
+
+        var alternateList = root.Add(~list.L) as UICollectionList<int>;
+
+        var alternateReadOnly =
+            root.Add(~readOnly.L) as UICollectionReadOnlyList<int>;
+
+        var alternateEnumerable =
+            root.Add(~enumerable.L) as UICollectionEnumerable<int>;
+
+        Check(alternateList != null &&
+            Same(alternateList.Source, list) &&
+            Same(alternateList.Solution, WrapSolution.Declaration),
+            "Alternate mutable list");
+
+        Check(alternateReadOnly != null &&
+            Same(alternateReadOnly.Source, readOnly) &&
+            Same(alternateReadOnly.Solution, WrapSolution.Declaration),
+            "Alternate read-only list");
+
+        Check(alternateEnumerable != null &&
+            Same(alternateEnumerable.Source, enumerable) &&
+            Same(alternateEnumerable.Solution, WrapSolution.Declaration),
+            "Alternate enumerable");
+
+        Check(root.Add(~"abc".L) is UIField,
+            "String remains a singular field");
+
+        Check(root.Add(~5.L) is UIField,
+            "Integer remains a singular field");
+
+        Check(root.Add(~false.L) is UIField,
+            "Boolean remains a singular field");
+
+        Check(root.Add(~L<int[]>([10, 20])) is UICollection1D<int>,
+            "Inline alternate collection expression");
+
+        Check(root.Add(~L([10, 20])) is UICollection1D<int> a &&
+    Same(a.Solution, WrapSolution.Declaration),
+    "Inferred inline integer collection via L");
+
+        Check(root.Add(~Lift([10, 20])) is UICollection1D<int> b &&
+            Same(b.Solution, WrapSolution.Declaration),
+            "Inferred inline integer collection via Lift");
+
+        Check(root.Add(~L(["a", "b"])) is UICollection1D<string> c &&
+            Same(c.Solution, WrapSolution.Declaration),
+            "Inferred inline string collection");
+
+        Check(root.Add(~L([true, false])) is UICollection1D<bool> d &&
+            Same(d.Solution, WrapSolution.Declaration),
+            "Inferred inline boolean collection");
+
+        Check(root.Add(L([10, 20])) is UICollection1D<int> e &&
+            e.Solution == null,
+            "Inferred lifting retains default structural interpretation");
+
+        var inline = new UIStack
+        {
+            new[] { 2 },
+            ~L([2]),
+            2,
+            ~2.L
+        };
+
+        Check(inline.Children.Count == 4 &&
+            inline.Children[0] is UICollection &&
+            inline.Children[1] is UICollection1D<int> wrapped &&
+            Same(wrapped.Solution, WrapSolution.Declaration) &&
+            inline.Children[2] is UIText &&
+            inline.Children[3] is UIField,
+            "Concise algebraic composition");
+
+        var overridden = root.Add(
+            (~array.L).SetExplicit(StackSolution.Declaration))
+            as UICollection1D<int>;
+
+        Check(Same(overridden?.Solution, StackSolution.Declaration),
+            "Explicit solution precedes alternate selection");
+    }
+
+    private static void Test24()
+    {
+        var root = new UIStack();
+
+        int[] source = { 1, 2, 3 };
+
+        var wrapper = root.Add(~source.L) as UICollection1D<int>;
+
+        Check(wrapper != null, "Alternate wrapper constructed");
+
+        if (wrapper == null)
+            return;
+
+        wrapper[0] = 9;
+
+        Check(source[0] == 9,
+            "Alternate array mutation reaches source");
+
+        Check(Same(wrapper.Solution, WrapSolution.Declaration),
+            "Mutation retains alternate solution");
+
+        wrapper.Resolve();
+
+        Check(Same(wrapper.Solution, WrapSolution.Declaration),
+            "Reconstruction retains alternate solution");
+
+        var clone = wrapper.Clone();
+
+        Check(!Same(wrapper, clone),
+            "Alternate clone has independent identity");
+
+        Check(!Same(wrapper.Source, clone.Source),
+            "Alternate clone has independent source");
+
+        Check(Same(clone.Solution, WrapSolution.Declaration),
+            "Clone retains alternate solution");
+
+        clone[0] = 20;
+
+        Check(source[0] == 9,
+            "Clone mutation independent");
+
+        var first = new UIText("first");
+        var second = new UIText("second");
+
+        var componentWrapper = root.Add(
+            ~new[] { first, second }.L)
+            as UICollection1D<UIText>;
+
+        Check(componentWrapper != null,
+            "Alternate component collection constructed");
+
+        Check(first.LogicalParent is UIWrap &&
+            Same(first.LogicalParent, second.LogicalParent),
+            "Components owned by Wrap presentation");
+
+        Check(first.LogicalParent is UIWrap wrap &&
+            wrap.Orientation.Value == UIOrientation.Horizontal,
+            "Root Wrap orientation");
+
+        Check(first.Parent == null && second.Parent == null,
+            "Private Wrap presentation ownership remains concealed");
+
+        componentWrapper?.Resolve();
+
+        Check(first.LogicalParent is UIWrap &&
+            Same(first.LogicalParent, second.LogicalParent),
+            "Reconstruction reacquires existing components");
+
+        Check(componentWrapper != null &&
+            Same(componentWrapper[0], first) &&
+            Same(componentWrapper[1], second),
+            "Reconstruction preserves component identity");
+
+        var nestedFirst = new UIText("nested");
+
+        var nested = root.Add(new[]
+        {
+        ~new[] { nestedFirst }.L
+    });
+
+        Check(nested != null,
+            "Nested alternate collection constructed");
+
+        Check(nestedFirst.Parent is UIWrap nestedWrap &&
+            nestedWrap.Orientation.Value == UIOrientation.Vertical,
+            "Nested Wrap orientation follows depth");
+
+        var native = WinUIRenderer.Mount(root);
+
+        try
+        {
+            Check(wrapper.IsMounted,
+                "Alternate wrapper mounted");
+
+            var panel = (StackPanel)((Border)native).Child;
+            var host = (ContentControl)panel.Children[0];
+
+            Check(host.Content is Border border &&
+                border.Child is CommunityToolkit.WinUI.Controls.WrapPanel,
+                "Alternate presentation uses native WrapPanel");
+
+            wrapper[1] = 30;
+
+            Check(wrapper.IsMounted,
+                "Mounted mutation retains wrapper mount");
+
+            Check(host.Content is Border updated &&
+                updated.Child is CommunityToolkit.WinUI.Controls.WrapPanel,
+                "Mounted reconstruction retains Wrap presentation");
+        }
+        finally
+        {
+            WinUIRenderer.Unmount(native);
+        }
+
+        Check(!wrapper.IsMounted && Same(wrapper.Parent, root),
+            "Unmount preserves alternate logical ownership");
+
+        var remounted = WinUIRenderer.Mount(root);
+
+        try
+        {
+            Check(wrapper.IsMounted,
+                "Alternate wrapper remounted");
+        }
+        finally
+        {
+            WinUIRenderer.Unmount(remounted);
+        }
+    }
+
+    private static T? FindNative<T>(DependencyObject root)
+    where T : DependencyObject
+    {
+        if (root is T match)
+            return match;
+
+        for (int i = 0;
+            i < VisualTreeHelper.GetChildrenCount(root);
+            i++)
+        {
+            var child = VisualTreeHelper.GetChild(root, i);
+            var result = FindNative<T>(child);
+
+            if (result != null)
+                return result;
+        }
+
+        return null;
+    }
+
+    private static IEnumerable<string> GridTexts(
+    GridLayoutPanel grid)
+    => grid.Children
+        .OfType<GridMemberHost>()
+        .Select(host => host.Representation)
+        .OfType<TextBlock>()
+        .Select(text => text.Text);
+
+    private static void Test25()
+    {
+        var root = new UIStack();
+
+        int[,] source =
+        {
+        { 11, 12, 13 },
+        { 21, 22, 23 }
+    };
+
+        var wrapper = root.Add(~source.L)
+            as UICollection2D<int>;
+
+        Check(wrapper != null,
+            "Alternate matrix wrapper constructed");
+
+        if (wrapper == null)
+            return;
+
+        Check(Same(wrapper.Source, source),
+            "Alternate matrix retains source identity");
+
+        Check(wrapper.RowCount == 2 &&
+            wrapper.ColumnCount == 3,
+            "Alternate matrix retains rectangular dimensions");
+
+        Check(Same(wrapper.Solution, FlexGridSolution.Declaration),
+            "Alternate matrix selects FlexGrid");
+
+        var native = WinUIRenderer.Mount(root);
+
+        try
+        {
+            var panel = (StackPanel)((Border)native).Child;
+            var host = (ContentControl)panel.Children[0];
+
+            GridLayoutPanel? GetGrid()
+                => host.Content is DependencyObject content
+                    ? FindNative<GridLayoutPanel>(content)
+                    : null;
+
+            Check(wrapper.IsMounted,
+                "Alternate matrix mounted");
+
+            var grid = GetGrid();
+
+            Check(grid != null,
+                "Alternate matrix uses native GridLayoutPanel");
+
+            Check(grid?.Children.Count == 6,
+                "Native grid contains six members");
+
+            Check(grid != null &&
+                GridTexts(grid).SequenceEqual(new[]
+                {
+                "11", "12", "13",
+                "21", "22", "23"
+                }),
+                "Native members retain row-major ordering");
+
+            wrapper[1, 2] = 99;
+
+            Check(source[1, 2] == 99,
+                "Matrix mutation reaches authoritative source");
+
+            Check(wrapper.IsMounted,
+                "Matrix mutation retains wrapper mount");
+
+            Check(Same(wrapper.Solution, FlexGridSolution.Declaration),
+                "Matrix mutation retains alternate solution");
+
+            var updated = GetGrid();
+
+            Check(updated != null,
+                "Reconstruction retains native FlexGrid");
+
+            Check(updated != null && !Same(updated, grid),
+                "Reconstruction replaces private native presentation");
+
+            Check(updated != null &&
+                GridTexts(updated).SequenceEqual(new[]
+                {
+                "11", "12", "13",
+                "21", "22", "99"
+                }),
+                "Reconstructed native matrix reflects mutation");
+
+            source[0, 0] = 77;
+            wrapper.Resolve();
+
+            var resolved = GetGrid();
+
+            Check(resolved != null && !Same(resolved, updated),
+                "Explicit reconstruction replaces native presentation");
+
+            Check(resolved != null &&
+                GridTexts(resolved).SequenceEqual(new[]
+                {
+                "77", "12", "13",
+                "21", "22", "99"
+                }),
+                "Explicit reconstruction reflects external mutation");
+        }
+        finally
+        {
+            WinUIRenderer.Unmount(native);
+        }
+
+        Check(!wrapper.IsMounted &&
+            Same(wrapper.Parent, root),
+            "Unmount preserves matrix logical ownership");
+
+        var remounted = WinUIRenderer.Mount(root);
+
+        try
+        {
+            Check(wrapper.IsMounted,
+                "Alternate matrix remounted");
+
+            var panel = (StackPanel)((Border)remounted).Child;
+            var host = (ContentControl)panel.Children[0];
+
+            var grid = FindNative<GridLayoutPanel>(
+                host.Content as DependencyObject ?? host);
+
+            Check(grid != null,
+                "Remount restores native FlexGrid");
+
+            Check(grid != null &&
+                GridTexts(grid).SequenceEqual(new[]
+                {
+                "77", "12", "13",
+                "21", "22", "99"
+                }),
+                "Remount restores authoritative matrix values");
+        }
+        finally
+        {
+            WinUIRenderer.Unmount(remounted);
+        }
+
+        var clone = wrapper.Clone();
+
+        Check(!Same(clone, wrapper) &&
+            !Same(clone.Source, wrapper.Source),
+            "Matrix clone retains independent identity and source");
+
+        Check(Same(clone.Solution, FlexGridSolution.Declaration),
+            "Matrix clone retains alternate solution");
+
+        clone[0, 0] = 500;
+
+        Check(source[0, 0] == 77 &&
+            clone[0, 0] == 500,
+            "Matrix clone mutation remains independent");
+
+        var first = new UIText("first");
+        var second = new UIText("second");
+        var third = new UIText("third");
+        var fourth = new UIText("fourth");
+
+        var components = new[,]
+        {
+        { first, second },
+        { third, fourth }
+    };
+
+        var componentWrapper = root.Add(~components.L)
+            as UICollection2D<UIText>;
+
+        Check(componentWrapper != null,
+            "Alternate component matrix constructed");
+
+        if (componentWrapper == null)
+            return;
+
+        var members = new[] { first, second, third, fourth };
+        var previousParent = first.LogicalParent;
+
+        Check(previousParent != null &&
+            members.All(member =>
+                Same(member.LogicalParent, previousParent)),
+            "Component matrix members share private composition");
+
+        Check(members.All(member => member.Parent == null),
+            "Private FlexGrid ownership remains concealed");
+
+        componentWrapper.Resolve();
+
+        var currentParent = first.LogicalParent;
+
+        Check(currentParent != null &&
+            !Same(currentParent, previousParent),
+            "Reconstruction creates new private composition");
+
+        Check(members.All(member =>
+            Same(member.LogicalParent, currentParent)),
+            "Reconstruction reacquires component matrix members");
+
+        Check(members.All(member => member.Parent == null),
+            "Reconstruction preserves concealed ownership");
+
+        Check(Same(componentWrapper[0, 0], first) &&
+            Same(componentWrapper[0, 1], second) &&
+            Same(componentWrapper[1, 0], third) &&
+            Same(componentWrapper[1, 1], fourth),
+            "Reconstruction preserves component coordinate identity");
+    }
+
+    private static void Test26()
+    {
+        // A — Ordinary container release
+
+        var source = new UIText("source");
+        var parent = new UIStack();
+
+        var acquisitions = new CollectionAcquisitions();
+
+        acquisitions.Register(source);
+        acquisitions.RegisterGenerated(parent);
+
+        parent.Add(source);
+
+        acquisitions.ObserveAcquisition(source, parent);
+        acquisitions.ValidatePresentation(parent);
+
+        acquisitions.Release();
+
+        Check(
+            source.LogicalParent == null,
+            "Ordinary acquisition release detaches source");
+
+        Check(
+            parent.Children.Count == 0,
+            "Ordinary acquisition release updates container");
+
+        acquisitions.Release();
+
+        Check(
+            source.LogicalParent == null,
+            "Completed acquisition release is repeatable");
+
+
+        // B — Stale acquisition after transfer
+
+        var transferred = new UIText("transferred");
+        var previous = new UIStack();
+        var destination = new UIStack();
+
+        acquisitions = new CollectionAcquisitions();
+
+        acquisitions.Register(transferred);
+        acquisitions.RegisterGenerated(previous);
+
+        previous.Add(transferred);
+
+        acquisitions.ObserveAcquisition(transferred, previous);
+        acquisitions.ValidatePresentation(previous);
+
+        previous.Remove(transferred);
+        destination.Add(transferred);
+
+        acquisitions.Release();
+
+        Check(
+            Same(transferred.LogicalParent, destination),
+            "Stale acquisition preserves transferred source");
+
+        Check(
+            destination.Children.Count == 1 &&
+            Same(destination.Children[0], transferred),
+            "Stale release preserves destination composition");
+
+
+        // C — Stale acquisition with identical parent
+        // but a different ownership version
+
+        var reacquired = new UIText("reacquired");
+        var original = new UIStack();
+
+        acquisitions = new CollectionAcquisitions();
+
+        acquisitions.Register(reacquired);
+        acquisitions.RegisterGenerated(original);
+
+        original.Add(reacquired);
+
+        acquisitions.ObserveAcquisition(reacquired, original);
+        acquisitions.ValidatePresentation(original);
+
+        var version = reacquired.OwnershipVersion;
+
+        original.Remove(reacquired);
+        original.Add(reacquired);
+
+        Check(
+            reacquired.OwnershipVersion != version,
+            "Reacquisition changes ownership version");
+
+        acquisitions.Release();
+
+        Check(
+            Same(reacquired.LogicalParent, original),
+            "Stale version protects reacquired source");
+
+        Check(
+            original.Children.Count == 1 &&
+            Same(original.Children[0], reacquired),
+            "Stale version preserves original container structure");
+    }
+
+    private static void Test27()
+    {
+        var first = new UIText("first");
+        var second = new UIText("second");
+        var third = new UIText("third");
+        var fourth = new UIText("fourth");
+
+        var source = new[,]
+        {
+        { first, second },
+        { third, fourth }
+    };
+
+        var elements = new[]
+        {
+        first, second, third, fourth
+    };
+
+        var root = new UIStack();
+
+        var wrapper = root.Add(~source.L)
+            as UICollection2D<UIText>;
+
+        Check(
+            wrapper != null,
+            "FlexGrid lifecycle wrapper constructed");
+
+        if (wrapper == null)
+            return;
+
+
+        // A — Repeated detached reconstruction
+
+        for (int i = 0; i < 3; i++)
+        {
+            var previous = first.LogicalParent;
+
+            wrapper.Resolve();
+
+            var current = first.LogicalParent;
+
+            Check(
+                current != null &&
+                !Same(previous, current),
+                $"Detached reconstruction {i + 1} replaces composition");
+
+            Check(
+                current != null &&
+                elements.All(element =>
+                    Same(element.LogicalParent, current)),
+                $"Detached reconstruction {i + 1} reacquires all members");
+
+            Check(
+                elements.All(element => element.Parent == null),
+                $"Detached reconstruction {i + 1} preserves isolation");
+
+            Check(
+                previous != null &&
+                !previous.Children.Any(child =>
+                    elements.Any(element => Same(child, element))),
+                $"Detached reconstruction {i + 1} releases previous members");
+        }
+
+
+        // B — Mounted reconstruction
+
+        var native = WinUIRenderer.Mount(root);
+
+        try
+        {
+            Check(
+                wrapper.IsMounted &&
+                elements.All(element => element.IsMounted),
+                "Initial collection and source members mounted");
+
+            var panel = (StackPanel)((Border)native).Child;
+            var host = (ContentControl)panel.Children[0];
+
+            GridLayoutPanel? GetGrid()
+                => host.Content is DependencyObject content
+                    ? FindNative<GridLayoutPanel>(content)
+                    : null;
+
+            for (int i = 0; i < 3; i++)
+            {
+                var previousParent = first.LogicalParent;
+                var previousGrid = GetGrid();
+
+                wrapper.Resolve();
+
+                var currentParent = first.LogicalParent;
+                var currentGrid = GetGrid();
+
+                Check(
+                    wrapper.IsMounted,
+                    $"Mounted reconstruction {i + 1} retains wrapper");
+
+                Check(
+                    elements.All(element => element.IsMounted),
+                    $"Mounted reconstruction {i + 1} remounts all sources");
+
+                Check(
+                    currentParent != null &&
+                    !Same(previousParent, currentParent),
+                    $"Mounted reconstruction {i + 1} replaces composition");
+
+                Check(
+                    currentParent != null &&
+                    elements.All(element =>
+                        Same(element.LogicalParent, currentParent)),
+                    $"Mounted reconstruction {i + 1} reacquires all sources");
+
+                Check(
+                    previousGrid != null &&
+                    currentGrid != null &&
+                    !Same(previousGrid, currentGrid),
+                    $"Mounted reconstruction {i + 1} replaces native grid");
+
+                Check(
+                    currentGrid != null &&
+                    currentGrid.Children.Count == 4,
+                    $"Mounted reconstruction {i + 1} retains four hosts");
+
+                Check(
+                    currentGrid != null &&
+                    GridTexts(currentGrid).SequenceEqual(new[]
+                    {
+                    "first", "second", "third", "fourth"
+                    }),
+                    $"Mounted reconstruction {i + 1} preserves native values");
+            }
+        }
+        finally
+        {
+            WinUIRenderer.Unmount(native);
+        }
+
+        Check(
+            !wrapper.IsMounted &&
+            elements.All(element => !element.IsMounted),
+            "Unmount releases all native lifetimes");
+
+        Check(
+            Same(wrapper[0, 0], first) &&
+            Same(wrapper[0, 1], second) &&
+            Same(wrapper[1, 0], third) &&
+            Same(wrapper[1, 1], fourth),
+            "Repeated reconstruction preserves coordinate identities");
+
+
+        // C — Direct authorized FlexGrid release
+        // and occupancy reconciliation
+
+        var a = new UIText("A");
+        var b = new UIText("B");
+        var c = new UIText("C");
+
+        var grid = new UIFlexGrid(new FlowElement[,]
+        {
+        { a, a },
+        { b, c }
+        });
+
+        var privateRoot = a.LogicalParent;
+
+        Check(
+            privateRoot != null,
+            "Spanning member belongs to private composition");
+
+        if (privateRoot == null)
+            return;
+
+        grid.RequestSubrootAcquisitionRelease(privateRoot, a);
+
+        var occupancy = grid.GetOccupancy();
+
+        Check(
+            a.LogicalParent == null,
+            "Authorized release detaches spanning member");
+
+        Check(
+            grid.RowCount == 2 &&
+            grid.ColumnCount == 2,
+            "Authorized release preserves grid dimensions");
+
+        Check(
+            !Same(occupancy[0, 0], a) &&
+            !Same(occupancy[0, 1], a),
+            "Authorized release removes every occupied coordinate");
+
+        Check(
+            Same(occupancy[0, 0], occupancy[0, 1]),
+            "Released span retains coherent placeholder occupancy");
+
+        Check(
+            Same(occupancy[1, 0], b) &&
+            Same(occupancy[1, 1], c),
+            "Authorized release preserves unaffected coordinates");
+
+        Check(
+            Same(b.LogicalParent, privateRoot) &&
+            Same(c.LogicalParent, privateRoot),
+            "Unaffected members retain private ownership");
+
+        Check(
+            !privateRoot.Children.Any(child => Same(child, a)),
+            "Private composition no longer contains released member");
+    }
+
 }

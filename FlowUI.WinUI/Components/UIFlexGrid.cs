@@ -509,4 +509,20 @@ public partial class UIFlexGrid : UIElement
         if (ReferenceEquals(root, _composition))
             Remove(element);
     }
+
+    protected override void OnSubrootAcquisitionRelease(
+    UIContainer root,
+    UIElement element)
+    {
+        if (!ReferenceEquals(root, _composition))
+        {
+            base.OnSubrootAcquisitionRelease(root, element);
+            return;
+        }
+
+        if (!Remove(element))
+            throw new LogicalContractException(
+                "The FlexGrid could not release " +
+                "the acquired source component.");
+    }
 }

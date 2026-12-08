@@ -8,6 +8,7 @@ using System.Diagnostics;
 using System.Linq;
 using System.Threading.Tasks;
 using FlowElement = FlowUI.WinUI.Core.UIElement;
+using FlowUI.WinUI.Core.Component.Collection;
 
 namespace FlowUI.WinUI.Tests;
 
@@ -33,6 +34,7 @@ public static class SubrootInfrastructureTest
             TestReconciliation();
             TestMountedReconciliation();
             TestDeletionRouting();
+            TestAcquisitionRelease();
             await TestDispatcherDeletionAsync();
             TestMounting();
             TestCleanup();
@@ -76,6 +78,34 @@ public static class SubrootInfrastructureTest
 
     private sealed class Owner : Component<Owner, StackPanel>
     {
+        public bool SupportsAcquisitionRelease { get; set; }
+
+        public bool IgnoreAcquisitionRelease { get; set; }
+
+        public int AcquisitionReleaseRequests { get; private set; }
+
+        protected override void OnSubrootAcquisitionRelease(
+            UIContainer root,
+            FlowElement element)
+        {
+            if (!SupportsAcquisitionRelease)
+            {
+                base.OnSubrootAcquisitionRelease(root, element);
+                return;
+            }
+
+            AcquisitionReleaseRequests++;
+
+            if (IgnoreAcquisitionRelease)
+                return;
+
+            Reconcile(
+                root,
+                root.Children
+                    .Where(child => !ReferenceEquals(child, element))
+                    .ToArray());
+        }
+
         public ComponentContext<StackPanel> Context { get; private set; } = null!;
         public Action<Owner>? DuringConfigure { get; set; }
         public FlowElement? Deleted { get; private set; }
@@ -759,5 +789,183 @@ public static class SubrootInfrastructureTest
         });
         Check(pending.Cleanups == 1 && !pending.IsMounted,
             "Owner cleanup releases recovered presentation");
+    });
+
+    private static void TestAcquisitionRelease()
+    => Group("Authorized source acquisition release", () =>
+    {
+        var owner = new Owner
+        {
+            SupportsAcquisitionRelease = true
+        };
+
+        var other = new Owner
+        {
+            SupportsAcquisitionRelease = true
+        };
+
+        var root = new UIStack();
+        var foreignRoot = new UIStack();
+
+        var first = new Leaf();
+        var second = new Leaf();
+        var foreign = new Leaf();
+
+        root.Add(first);
+        root.Add(second);
+        foreignRoot.Add(foreign);
+
+        owner.Acquire(root);
+        other.Acquire(foreignRoot);
+
+        // A — Authorization and membership
+
+        Check(
+            Throws<LogicalContractException>(() =>
+                other.RequestSubrootAcquisitionRelease(root, first)),
+            "Foreign owner cannot release acquired member");
+
+        Check(
+            Throws<LogicalContractException>(() =>
+                owner.RequestSubrootAcquisitionRelease(
+                    foreignRoot, foreign)),
+            "Owner cannot release member from foreign subroot");
+
+        Check(
+            Throws<LogicalContractException>(() =>
+                owner.RequestSubrootAcquisitionRelease(root, foreign)),
+            "Owner rejects foreign subroot member");
+
+        Check(
+            Throws<LogicalContractException>(() =>
+                owner.RequestSubrootAcquisitionRelease(root, new Leaf())),
+            "Owner rejects detached member");
+
+        Check(
+            owner.AcquisitionReleaseRequests == 0 &&
+            other.AcquisitionReleaseRequests == 0,
+            "Invalid requests never reach owner release hook");
+
+        Check(
+            root.Children.Count == 2 &&
+            foreignRoot.Children.Count == 1,
+            "Rejected requests preserve both subroots");
+
+
+        // B — Unsupported owner
+
+        owner.SupportsAcquisitionRelease = false;
+
+        Check(
+            Throws<LogicalContractException>(() =>
+                owner.RequestSubrootAcquisitionRelease(root, first)),
+            "Unsupported owner rejects acquisition release");
+
+        Check(
+            ReferenceEquals(first.LogicalParent, root) &&
+            root.Children.Count == 2,
+            "Unsupported release preserves source ownership");
+
+
+        // C — Successful authorized release
+
+        owner.SupportsAcquisitionRelease = true;
+
+        owner.RequestSubrootAcquisitionRelease(root, first);
+
+        Check(
+            owner.AcquisitionReleaseRequests == 1,
+            "Authorized request reaches owner release hook");
+
+        Check(
+            first.LogicalParent == null &&
+            first.Parent == null,
+            "Authorized release detaches source component");
+
+        Check(
+            root.Children.Count == 1 &&
+            ReferenceEquals(root.Children[0], second),
+            "Authorized release preserves remaining members");
+
+        Check(
+            ReferenceEquals(root.SubrootOwner, owner),
+            "Member release preserves private subroot ownership");
+
+        Check(
+            second.Parent == null &&
+            ReferenceEquals(second.LogicalParent, root),
+            "Remaining member retains private ownership");
+
+        Check(
+            Throws<LogicalContractException>(() =>
+                owner.RequestSubrootAcquisitionRelease(root, first)),
+            "Repeated release of detached member rejected");
+
+
+        // D — Released source can be acquired elsewhere
+
+        var destination = new UIStack();
+
+        destination.Add(first);
+
+        Check(
+            ReferenceEquals(first.Parent, destination),
+            "Released source can be acquired by another container");
+
+        // Release postcondition enforcement
+
+        var ignored = new Leaf();
+        var ignoredRoot = new UIStack();
+
+        var ignoredOwner = new Owner
+        {
+            SupportsAcquisitionRelease = true,
+            IgnoreAcquisitionRelease = true
+        };
+
+        var acquisitions = new CollectionAcquisitions();
+
+        acquisitions.Register(ignored);
+        acquisitions.RegisterGenerated(ignoredRoot);
+
+        ignoredRoot.Add(ignored);
+
+        acquisitions.ObserveAcquisition(ignored, ignoredRoot);
+
+        ignoredOwner.Acquire(ignoredRoot);
+
+        acquisitions.ValidatePresentation(ignoredOwner);
+
+        Check(
+            Throws<AggregateException>(() => acquisitions.Release()),
+            "Acquisition subsystem rejects ineffective owner release");
+
+        Check(
+            ignoredOwner.AcquisitionReleaseRequests == 1,
+            "Ineffective release reached authorized owner");
+
+        Check(
+            ReferenceEquals(ignored.LogicalParent, ignoredRoot),
+            "Failed release preserves source ownership");
+
+        ignoredOwner.IgnoreAcquisitionRelease = false;
+
+        acquisitions.Release();
+
+        Check(
+            ignored.LogicalParent == null &&
+            ignoredRoot.Children.Count == 0,
+            "Failed acquisition release can be retried successfully");
+
+        Check(
+            ignoredOwner.AcquisitionReleaseRequests == 2,
+            "Retry invokes authorized owner again");
+
+        ignoredOwner.Release(ignoredRoot);
+
+        // E — Cleanup
+
+        owner.Release(root);
+        other.Release(foreignRoot);
     });
 }

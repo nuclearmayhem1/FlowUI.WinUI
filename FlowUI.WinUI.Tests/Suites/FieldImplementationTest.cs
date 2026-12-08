@@ -218,6 +218,201 @@ public static class FieldImplementationTest
             }
             finally { if (previous == null) FieldImplementationRegistry.RemoveDefault(typeof(int)); else FieldImplementationRegistry.SetDefault(previous); }
         });
+
+        Group("Fluent implementation resolution and lifecycle", () =>
+        {
+            int preparations = 0;
+            int editable = 0;
+            int readOnly = 0;
+
+            ExpressionParameters? preparedParameters = null;
+            FieldContext<int>? context = null;
+
+            var implementation = new FieldImplementation<int>(p =>
+            {
+                preparations++;
+                preparedParameters = p;
+
+                return new PreparedFieldImplementation<int>(
+                    c =>
+                    {
+                        readOnly++;
+                        return new UIText("Read-only");
+                    },
+                    c =>
+                    {
+                        editable++;
+                        context = c;
+                        return new UIText("Editable");
+                    },
+                    v => Math.Clamp(v, 0, 10));
+            });
+
+            var root = new UIStack();
+
+            Check(root.Add(5.Imp(implementation)) is UIText,
+                "Implementation selection alone retains implicit solution");
+
+            Check(preparations == 0,
+                "Implicit solution does not prepare field implementation");
+
+            var expression = !(0 <= ~5.Imp(implementation) <= 10);
+
+            var field = Field(expression);
+
+            Check(field.ValueType == typeof(int),
+                "Fluent implementation preserves field type");
+
+            Check(Equals(field.Value, 5),
+                "Fluent implementation preserves initial value");
+
+            Check(ReferenceEquals(field.Implementation, implementation),
+                "Field retains explicit implementation");
+
+            Check(ReferenceEquals(field.Parameters, expression.Parameters),
+                "Field retains complete parameter snapshot");
+
+            Check(preparations == 1,
+                "Fluent implementation prepared exactly once");
+
+            Check(editable == 1 && readOnly == 0,
+                "Selected editable factory invoked");
+
+            Check(ReferenceEquals(
+                preparedParameters, expression.Parameters),
+                "Preparation receives complete parameter snapshot");
+
+            Check(preparedParameters != null &&
+                preparedParameters.ValueGreaterThanOrEqual
+                    .SequenceEqual(new object?[] { 0 }) &&
+                preparedParameters.ValueLessThanOrEqual
+                    .SequenceEqual(new object?[] { 10 }),
+                "Preparation receives numerical constraints");
+
+            Check(preparedParameters?.IsAlternateCommitment == true,
+                "Preparation receives commitment parameter");
+
+            Check(ReferenceEquals(
+                context?.Parameters, expression.Parameters),
+                "Field context receives complete parameter snapshot");
+
+            int edits = 0;
+            field.OnEdited = _ => edits++;
+
+            field.Value = 20;
+
+            Check(Equals(field.Value, 10),
+                "Selected implementation controls coercion");
+
+            Check(edits == 0,
+                "Programmatic coercion remains silent");
+
+            Check(context!.Edit(7) == 7 &&
+                Equals(field.Value, 7),
+                "Selected implementation edits authoritative field");
+
+            Check(edits == 1,
+                "Implementation edit commits exactly once");
+
+            Mounted(field, host =>
+            {
+                Check(Representation(host) is TextBlock text &&
+                    text.Text == "Editable",
+                    "Explicit implementation overrides native slider");
+
+                var stale = context;
+
+                field.CanEdit = false;
+
+                Check(Representation(host) is TextBlock disabled &&
+                    disabled.Text == "Read-only",
+                    "Selected read-only factory produces native presentation");
+
+                Check(readOnly == 1 && preparations == 1,
+                    "Permission change does not repeat preparation");
+
+                Check(stale!.Edit(3) == 7 &&
+                    Equals(field.Value, 7),
+                    "Previous editable context becomes stale");
+
+                field.CanEdit = true;
+
+                Check(Representation(host) is TextBlock enabled &&
+                    enabled.Text == "Editable",
+                    "Selected editable presentation restored");
+
+                Check(editable == 2 && preparations == 1,
+                    "Editable reconstruction reuses preparation");
+
+                Check(!ReferenceEquals(stale, context),
+                    "Editable reconstruction creates independent context");
+            });
+
+            Check(!field.IsMounted,
+                "Fluent implementation unmounts correctly");
+
+            Mounted(field, host =>
+            {
+                Check(Representation(host) is TextBlock text &&
+                    text.Text == "Editable",
+                    "Fluent implementation survives remount");
+            });
+
+            var clone = field.Clone();
+
+            Check(ReferenceEquals(clone.Implementation, implementation),
+                "Clone retains selected implementation");
+
+            Check(ReferenceEquals(clone.Parameters, field.Parameters),
+                "Clone retains immutable parameter snapshot");
+
+            Check(preparations == 2,
+                "Clone prepares implementation independently");
+
+            clone.Value = 3;
+
+            Check(Equals(clone.Value, 3) &&
+                Equals(field.Value, 7),
+                "Clone retains independent authoritative value");
+
+            Mounted(clone, host =>
+            {
+                Check(Representation(host) is TextBlock text &&
+                    text.Text == "Editable",
+                    "Clone uses selected native presentation");
+            });
+
+            var replacement = new FieldImplementation<int>(
+                c => new UIText("Replacement"),
+                c => new UIText("Replacement"));
+
+            var replaced = Field(
+                ~5.Imp(implementation).Implementation(replacement));
+
+            Check(ReferenceEquals(replaced.Implementation, replacement),
+                "Last selected implementation reaches field");
+
+            Check(preparations == 2,
+                "Superseded implementation is not prepared");
+
+            Mounted(replaced, host =>
+            {
+                Check(Representation(host) is TextBlock text &&
+                    text.Text == "Replacement",
+                    "Last selected implementation controls native presentation");
+            });
+
+            var canonical = Field(~5.Implementation(replacement));
+            var concise = Field(~5.Imp(replacement));
+
+            Check(ReferenceEquals(
+                canonical.Implementation, concise.Implementation),
+                "Canonical and concise syntax resolve equivalently");
+
+            Check(Equals(canonical.Value, concise.Value),
+                "Canonical and concise syntax preserve equivalent values");
+        });
+
         Group("Custom reference type", () =>
         {
             var implementation = new FieldImplementation<Person>(c => new UIText(c.Value.Name), c => new UIText(c.Value.Name));

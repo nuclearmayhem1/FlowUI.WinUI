@@ -123,12 +123,11 @@ internal sealed class CollectionAcquisitions
 
             try
             {
-                if (acquisition.Parent.SubrootOwner != null)
-                    throw new LogicalContractException(
-                        "Source acquisition requires authorized " +
-                        "subroot release before removal.");
-
-                acquisition.Parent.Remove(element);
+                if (acquisition.Parent.SubrootOwner is { } owner)
+                    owner.RequestSubrootAcquisitionRelease(
+                        acquisition.Parent, element);
+                else
+                    acquisition.Parent.Remove(element);
 
                 if (ReferenceEquals(
                     element.LogicalParent,

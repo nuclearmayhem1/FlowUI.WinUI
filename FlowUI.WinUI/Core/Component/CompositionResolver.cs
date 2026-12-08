@@ -5,6 +5,7 @@ using System.Reflection;
 using System.Runtime.ExceptionServices;
 using FlowUI.WinUI.Components;
 using FlowUI.WinUI.Core.Component.Solution;
+using FlowUI.WinUI.Solutions;
 
 namespace FlowUI.WinUI.Core.Component;
 
@@ -20,9 +21,21 @@ internal static class CompositionResolver
         }
 
         ExpressionParameters? parameters = null;
+
         if (source is ILiftedExpression lifted)
         {
-            if (lifted.IsAlternate) return CompositionResult.Success(CreateAlternate(lifted));
+            if (lifted.IsAlternate)
+            {
+                var alternateSolution =
+                    GetAlternateCollectionSolution(lifted);
+
+                if (alternateSolution == null)
+                    return CompositionResult.Success(
+                        CreateAlternate(lifted));
+
+                explicitSolution ??= alternateSolution;
+            }
+
             source = lifted.Value;
             declaredType = lifted.ValueType;
             parameters = lifted.Parameters;
@@ -87,8 +100,28 @@ internal static class CompositionResolver
         : definition == typeof(IReadOnlyList<>) ? typeof(UICollectionReadOnlyList<>)
         : definition == typeof(IEnumerable<>) ? typeof(UICollectionEnumerable<>) : null;
 
+    internal static SolutionDeclaration? GetAlternateCollectionSolution(
+    ILiftedExpression expression)
+    {
+        return expression.Value switch
+        {
+            Array { Rank: 1 } => WrapSolution.Declaration,
+            Array { Rank: 2 } => FlexGridSolution.Declaration,
+            Array => null,
+            string => null,
+            UIElement => null,
+            System.Collections.IEnumerable => WrapSolution.Declaration,
+            _ => null
+        };
+    }
+
     internal static UIField CreateAlternate(ILiftedExpression expression)
-        => new UIField(expression.ValueType, expression.Value, null, null, expression.Parameters);
+        => new UIField(
+            expression.ValueType,
+            expression.Value,
+            null,
+            expression.Parameters.Implementation,
+            expression.Parameters);
 
     private static UICollection CreateCollection(object source, Type? declaredType, SolutionDeclaration? solution, ExpressionParameters? parameters)
     {
