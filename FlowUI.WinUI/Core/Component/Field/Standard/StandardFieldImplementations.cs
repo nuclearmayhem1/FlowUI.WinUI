@@ -24,7 +24,7 @@ internal static partial class StandardFieldImplementations
             .GetMethod(nameof(EnumImplementation), System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!
             .MakeGenericMethod(type).Invoke(null, null)!;
         return type == typeof(bool) ? BooleanImplementation() :
-            type == typeof(string) ? WrapReference(TextImplementation<string>(x => x, (string s, out string v) => { v = s; return true; }), "") :
+            type == typeof(string) ? TextImplementation<string>(x => x ?? "", (string s, out string v) => { v = s; return true; }) :
             type == typeof(char) ? TextImplementation<char>(x => x.ToString(), char.TryParse, 1) :
             type == typeof(Guid) ? TextImplementation<Guid>(x => x.ToString("D"), Guid.TryParse) :
             Temporal(type) ?? Numeric(type);
