@@ -32,7 +32,10 @@ public static class ConventionDocumentation
             documentation.AppendLine();
 
             documentation.AppendLine(
-                $"- Native type: {convention.NativeType.FullName}");
+                $"- Native type: {convention.NativeType?.FullName ?? "None"}");
+
+            if (convention.NativeTag != null)
+                documentation.AppendLine($"- Native tag: {convention.NativeTag}");
 
             documentation.AppendLine(
                 $"- Template: {convention.TemplateName ?? "Inline"}");

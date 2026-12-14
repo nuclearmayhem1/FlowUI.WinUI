@@ -3,7 +3,7 @@ using System.Collections.Generic;
 
 namespace FlowUI.WinUI.Core;
 
-public abstract class Stylesheet
+public abstract partial class Stylesheet
 {
     private sealed record StylesheetRule(
         Type? NativeType,
@@ -112,7 +112,7 @@ public abstract class Stylesheet
                 "requires a non-empty convention explanation.");
 
         var convention = new Convention(
-            _rules.Count + 1,
+            _rules.Count + _nativeTagRules.Count + 1,
             rule.NativeType,
             null,
             predicate != null,
@@ -170,7 +170,7 @@ public abstract class Stylesheet
     {
         return new InvalidOperationException(
             $"Stylesheet '{GetType().Name}': " +
-            $"Rule {_rules.Count + 1} " +
+            $"Rule {_rules.Count + _nativeTagRules.Count + 1} " +
             $"({typeof(TNative).Name}, " +
             $"{(templateName == null ? "inline" : $"template '{templateName}'")}, " +
             $"{(predicate == null ? "unconditional" : "conditional")}) " +
@@ -213,7 +213,7 @@ public abstract class Stylesheet
         var rule = CreateRule(configure, predicate);
 
         var convention = new Convention(
-            _rules.Count + 1,
+            _rules.Count + _nativeTagRules.Count + 1,
             rule.NativeType,
             templateName,
             predicate != null,

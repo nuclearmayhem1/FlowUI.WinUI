@@ -12,6 +12,7 @@ public sealed class Convention
     public bool HasLogicalConfiguration { get; }
     public bool HasNativeConfiguration { get; }
     public string? TemplateName { get; }
+    public string? NativeTag { get; }
     public bool HasPredicate { get; }
     public string Explanation { get; }
 
@@ -27,12 +28,14 @@ public sealed class Convention
         string explanation,
         Type? componentType = null,
         bool hasLogicalConfiguration = false,
-        bool hasNativeConfiguration = true)
+        bool hasNativeConfiguration = true,
+        string? nativeTag = null)
     {
         Order = order;
         ComponentType = componentType;
         NativeType = nativeType;
         TemplateName = templateName;
+        NativeTag = nativeTag;
         HasPredicate = hasPredicate;
         Explanation = explanation;
 

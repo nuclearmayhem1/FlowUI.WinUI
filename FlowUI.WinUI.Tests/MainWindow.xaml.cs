@@ -24,7 +24,8 @@ public sealed partial class MainWindow : Window
 
         _launcher = new TestLauncher(
             () => DispatcherQueue.TryEnqueue(OpenDashboard),
-            () => DispatcherQueue.TryEnqueue(OpenPlayground));
+            () => DispatcherQueue.TryEnqueue(OpenPlayground),
+            () => DispatcherQueue.TryEnqueue(OpenTreeViewPlayground));
 
         DashboardHost.Content =
             WinUIRenderer.Mount(_launcher.Root);
@@ -45,6 +46,16 @@ public sealed partial class MainWindow : Window
         Unmount();
 
         _playground = FieldCommitmentPlayground.Create();
+
+        DashboardHost.Content =
+            WinUIRenderer.Mount(_playground);
+    }
+
+    private void OpenTreeViewPlayground()
+    {
+        Unmount();
+
+        _playground = TreeViewPlayground.Create();
 
         DashboardHost.Content =
             WinUIRenderer.Mount(_playground);

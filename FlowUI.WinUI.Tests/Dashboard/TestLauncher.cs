@@ -11,7 +11,7 @@ public sealed class TestLauncher
 {
     public UIStack Root { get; }
 
-    public TestLauncher(Action openDashboard, Action openPlayground)
+    public TestLauncher(Action openDashboard, Action openPlayground, Action openTreeViewPlayground)
     {
         Root = new UIStack
         {
@@ -31,6 +31,12 @@ public sealed class TestLauncher
                     HorizontalAlignment.Stretch),
 
             new UIText("Interactively verify field implementations."),
+
+            new UIButton("TreeView playground", openTreeViewPlayground)
+                .Native(x => x.HorizontalAlignment =
+                    HorizontalAlignment.Stretch),
+
+            new UIText("Interactively verify native TreeView behavior."),
         };
     }
 }

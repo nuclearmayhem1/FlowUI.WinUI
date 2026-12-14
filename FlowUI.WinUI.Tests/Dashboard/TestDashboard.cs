@@ -45,7 +45,7 @@ public sealed class TestDashboard
         {
             new UIText("Test suites").Tag("Caption"),
 
-            RunButton("Run all", true, true, true, true, true, true, true, true, true, true, true)
+            RunButton("Run all", true, true, true, true, true, true, true, true, true, true, true, true)
                 .Tag("RunAll"),
 
             new UIFlexGrid(new FlowElement[,]
@@ -68,7 +68,7 @@ public sealed class TestDashboard
                 {
                     RunButton("Lifted expressions", false, false, liftedExpressions: true),
                     RunButton("Fields", false, false, fields: true),
-                    new FlowElement()
+                    RunButton("TreeView", false, false, treeView: true)
                 }
             })
         }.Tag("TestControls"),
@@ -106,9 +106,10 @@ public sealed class TestDashboard
         bool appearance = false,
         bool composition = false,
         bool liftedExpressions = false,
-        bool fields = false)
+        bool fields = false,
+        bool treeView = false)
         => new UIButton(text, async () =>
-            await RunAsync(pipeline, omnibus, evaluation, structural, subroot, geometry, nativeLayout, appearance, composition, liftedExpressions, fields))
+            await RunAsync(pipeline, omnibus, evaluation, structural, subroot, geometry, nativeLayout, appearance, composition, liftedExpressions, fields, treeView))
             .Native(x => x.IsEnabled = !_running.Value);
 
     private async Task RunAsync(
@@ -122,7 +123,8 @@ public sealed class TestDashboard
         bool appearance,
         bool composition,
         bool liftedExpressions,
-        bool fields)
+        bool fields,
+        bool treeView)
     {
         if (_running.Value)
             return;
@@ -225,6 +227,13 @@ public sealed class TestDashboard
                 _status.Value = "Running Field Implementations";
                 await Task.Yield();
                 _results.Add(FieldImplementationTest.Run());
+            }
+
+            if (treeView)
+            {
+                _status.Value = "Running UITreeView";
+                await Task.Yield();
+                _results.Add(await UITreeViewTest.RunAsync(_testHost));
             }
 
             _status.Value = "Execution completed";
