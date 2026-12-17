@@ -19,7 +19,7 @@
             <ColumnDefinition Width="*"/>
         </Grid.ColumnDefinitions>
 
-        <ScrollViewer
+        <ScrollViewer x:Name="DashboardScroll"
         Grid.Column="0"
         VerticalScrollBarVisibility="Auto"
         HorizontalScrollBarVisibility="Disabled">
@@ -31,7 +31,7 @@
 
         </ScrollViewer>
 
-        <Border
+        <Border x:Name="TestPane"
         Grid.Column="1"
         BorderThickness="1,0,0,0"
         BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}">

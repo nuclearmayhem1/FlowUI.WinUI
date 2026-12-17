@@ -26,6 +26,7 @@ internal static class StandardSolutions
         RegisterGeneral(IdentitySolution.Declaration);
         RegisterGeneral(StackSolution.Declaration);
         RegisterGeneral(GridSolution.Declaration);
+        RegisterGeneral(Grid3DSolution.Declaration);
 
         RegisterAvailable(WrapSolution.Declaration);
         RegisterAvailable(FlexGridSolution.Declaration);
@@ -62,6 +63,8 @@ internal static class StandardSolutions
         RegisterDefault(PrimitiveSolutions.TimeOnly);
         RegisterDefault(PrimitiveSolutions.TimeSpan);
         RegisterDefault(PrimitiveSolutions.Guid);
+
+        RegisterGeneral(ImageSolution.Declaration);
     }
 
     private static void RegisterAvailable(

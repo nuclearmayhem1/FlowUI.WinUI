@@ -42,8 +42,11 @@ public sealed partial class UIWindow
     [OverloadResolutionPriority(8)] public UICollection1D<T> Add<T>(ExplicitExpression<T[]> source) => RequireCompositionRoot().Add<T>(source);
     [OverloadResolutionPriority(8)] public UICollection1D<T> Add<T,R>(ExplicitExpression<T[],R> source) where R : UIElement => RequireCompositionRoot().Add<T,R>(source);
     [OverloadResolutionPriority(4)] public UICollection2D<T> Add<T>(T[,] source) => RequireCompositionRoot().Add<T>(source);
+    [OverloadResolutionPriority(4)] public UICollection3D<T> Add<T>(T[,,] source) => RequireCompositionRoot().Add<T>(source);
     [OverloadResolutionPriority(8)] public UICollection2D<T> Add<T>(ExplicitExpression<T[,]> source) => RequireCompositionRoot().Add<T>(source);
+    [OverloadResolutionPriority(8)] public UICollection3D<T> Add<T>(ExplicitExpression<T[,,]> source) => RequireCompositionRoot().Add<T>(source);
     [OverloadResolutionPriority(8)] public UICollection2D<T> Add<T,R>(ExplicitExpression<T[,],R> source) where R : UIElement => RequireCompositionRoot().Add<T,R>(source);
+    [OverloadResolutionPriority(8)] public UICollection3D<T> Add<T,R>(ExplicitExpression<T[,,],R> source) where R : UIElement => RequireCompositionRoot().Add<T,R>(source);
     [OverloadResolutionPriority(3)] public UICollectionList<T> Add<T>(IList<T> source) => RequireCompositionRoot().Add<T>(source);
     [OverloadResolutionPriority(8)] public UICollectionList<T> Add<T>(ExplicitExpression<IList<T>> source) => RequireCompositionRoot().Add<T>(source);
     [OverloadResolutionPriority(8)] public UICollectionList<T> Add<T,R>(ExplicitExpression<IList<T>,R> source) where R : UIElement => RequireCompositionRoot().Add<T,R>(source);
@@ -88,8 +91,11 @@ public sealed partial class UIWindow
     [OverloadResolutionPriority(8)] public UICollection1D<T> Insert<T>(int index, ExplicitExpression<T[]> source) => RequireCompositionRoot().Insert<T>(index, source);
     [OverloadResolutionPriority(8)] public UICollection1D<T> Insert<T,R>(int index, ExplicitExpression<T[],R> source) where R : UIElement => RequireCompositionRoot().Insert<T,R>(index, source);
     [OverloadResolutionPriority(4)] public UICollection2D<T> Insert<T>(int index, T[,] source) => RequireCompositionRoot().Insert<T>(index, source);
+    [OverloadResolutionPriority(4)] public UICollection3D<T> Insert<T>(int index, T[,,] source) => RequireCompositionRoot().Insert<T>(index, source);
     [OverloadResolutionPriority(8)] public UICollection2D<T> Insert<T>(int index, ExplicitExpression<T[,]> source) => RequireCompositionRoot().Insert<T>(index, source);
+    [OverloadResolutionPriority(8)] public UICollection3D<T> Insert<T>(int index, ExplicitExpression<T[,,]> source) => RequireCompositionRoot().Insert<T>(index, source);
     [OverloadResolutionPriority(8)] public UICollection2D<T> Insert<T,R>(int index, ExplicitExpression<T[,],R> source) where R : UIElement => RequireCompositionRoot().Insert<T,R>(index, source);
+    [OverloadResolutionPriority(8)] public UICollection3D<T> Insert<T,R>(int index, ExplicitExpression<T[,,],R> source) where R : UIElement => RequireCompositionRoot().Insert<T,R>(index, source);
     [OverloadResolutionPriority(3)] public UICollectionList<T> Insert<T>(int index, IList<T> source) => RequireCompositionRoot().Insert<T>(index, source);
     [OverloadResolutionPriority(8)] public UICollectionList<T> Insert<T>(int index, ExplicitExpression<IList<T>> source) => RequireCompositionRoot().Insert<T>(index, source);
     [OverloadResolutionPriority(8)] public UICollectionList<T> Insert<T,R>(int index, ExplicitExpression<IList<T>,R> source) where R : UIElement => RequireCompositionRoot().Insert<T,R>(index, source);
@@ -135,8 +141,11 @@ public sealed partial class UIWindow
     [OverloadResolutionPriority(8)] public UIWindow With<T>(ExplicitExpression<T[]> source) { RequireCompositionRoot().Add<T>(source); return this; }
     [OverloadResolutionPriority(8)] public UIWindow With<T,R>(ExplicitExpression<T[],R> source) where R : UIElement { RequireCompositionRoot().Add<T,R>(source); return this; }
     [OverloadResolutionPriority(4)] public UIWindow With<T>(T[,] source) { RequireCompositionRoot().Add<T>(source); return this; }
+    [OverloadResolutionPriority(4)] public UIWindow With<T>(T[,,] source) { RequireCompositionRoot().Add<T>(source); return this; }
     [OverloadResolutionPriority(8)] public UIWindow With<T>(ExplicitExpression<T[,]> source) { RequireCompositionRoot().Add<T>(source); return this; }
+    [OverloadResolutionPriority(8)] public UIWindow With<T>(ExplicitExpression<T[,,]> source) { RequireCompositionRoot().Add<T>(source); return this; }
     [OverloadResolutionPriority(8)] public UIWindow With<T,R>(ExplicitExpression<T[,],R> source) where R : UIElement { RequireCompositionRoot().Add<T,R>(source); return this; }
+    [OverloadResolutionPriority(8)] public UIWindow With<T,R>(ExplicitExpression<T[,,],R> source) where R : UIElement { RequireCompositionRoot().Add<T,R>(source); return this; }
     [OverloadResolutionPriority(3)] public UIWindow With<T>(IList<T> source) { RequireCompositionRoot().Add<T>(source); return this; }
     [OverloadResolutionPriority(8)] public UIWindow With<T>(ExplicitExpression<IList<T>> source) { RequireCompositionRoot().Add<T>(source); return this; }
     [OverloadResolutionPriority(8)] public UIWindow With<T,R>(ExplicitExpression<IList<T>,R> source) where R : UIElement { RequireCompositionRoot().Add<T,R>(source); return this; }

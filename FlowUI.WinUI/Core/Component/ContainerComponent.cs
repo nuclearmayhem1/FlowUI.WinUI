@@ -28,7 +28,9 @@ public abstract class ContainerComponent<TComponent, TNative>
         return (TComponent)this;
     }
 
-    protected abstract TNative Create();
+    /// <summary>Creates the native container without altering its normal child-host layout algorithm.</summary>
+    protected virtual TNative Create()
+        => ComponentPipeline.CreateNative<TNative>();
 
     protected abstract IChildHost CreateChildHost(TNative native);
 

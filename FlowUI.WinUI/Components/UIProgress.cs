@@ -20,11 +20,12 @@ public class UIProgress : Component<UIProgress, ProgressBar>
         IsIndeterminate = Property(nameof(IsIndeterminate), isIndeterminate);
     }
 
-    protected override ProgressBar Create() => new()
-    {
-        Minimum = 0,
-        Maximum = 100
-    };
+    protected override ProgressBar Create()
+        => ComponentPipeline.CreateNative<ProgressBar>(native =>
+        {
+            native.Minimum = 0;
+            native.Maximum = 100;
+        });
 
     protected override void Configure(ComponentContext<ProgressBar> context)
     {

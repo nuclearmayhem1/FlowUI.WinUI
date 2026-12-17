@@ -5,16 +5,60 @@ using System.ComponentModel;
 using System.Dynamic;
 using System.Runtime.CompilerServices;
 using FlowUI.WinUI.Rendering;
+using FlowUI.WinUI.Components;
 using FlowUI.WinUI.Core.Component.Collection;
 using FlowUI.WinUI.Core.Component;
 using FlowUI.WinUI.Core.Component.Solution;
+using Microsoft.UI.Xaml;
+using Windows.Foundation;
 
 namespace FlowUI.WinUI.Core;
 
 /// <remarks>Concrete components require an unambiguous public parameterless or exclusively optional-parameter constructor.</remarks>
-public class UIElement : DynamicObject, INotifyPropertyChanged
+public partial class UIElement : DynamicObject, INotifyPropertyChanged
 {
     public event PropertyChangedEventHandler? PropertyChanged;
+
+    private BoundsDeclaration _layoutBounds;
+
+    /// <summary>
+    /// Declares geometry relative to the natural native measurement.
+    /// Movement changes presentation only; relinquishment changes layout contribution only.
+    /// Changes are applied to every mounted presentation of this element.
+    /// </summary>
+    public BoundsDeclaration LayoutBounds
+    {
+        get => _layoutBounds;
+
+        set
+        {
+            VerifyAccess();
+
+            if (_layoutBounds.Equals(value))
+                return;
+
+            _layoutBounds = value;
+            List<Exception>? errors = null;
+
+            if (_nativeRepresentations is { } presentations)
+            {
+                foreach (var presentation in presentations.ToArray())
+                {
+                    if (!presentations.Contains(presentation))
+                        continue;
+
+                    try { presentation.InvalidateBounds(); }
+                    catch (Exception ex) { (errors ??= new()).Add(ex); }
+                }
+            }
+
+            try { OnPropertyChanged(nameof(LayoutBounds)); }
+            catch (Exception ex) { (errors ??= new()).Add(ex); }
+
+            if (errors != null)
+                throw new AggregateException(errors).Flatten();
+        }
+    }
 
     internal SolutionDeclaration? ExplicitSolution { get; set; }
 
@@ -116,6 +160,12 @@ public class UIElement : DynamicObject, INotifyPropertyChanged
     }
 
     internal void ApplyNativeConfigurations(object control)
+        => ApplyNativeConfigurations(control,
+            cleanup => WinUIRenderer.RegisterNativeCleanup(control, cleanup));
+
+    // Native-only subcontrols can own the same configuration lifetime
+    // without being entered in the renderer's logical presentation table.
+    internal void ApplyNativeConfigurations(object control, Action<Action> registerCleanup)
     {
         if (_nativeConfigurations == null) return;
 
@@ -135,7 +185,7 @@ public class UIElement : DynamicObject, INotifyPropertyChanged
             var effect = new ReactiveEffect(
                 () => configuration.Configure(control));
 
-            WinUIRenderer.RegisterNativeCleanup(control, effect.Dispose);
+            registerCleanup(effect.Dispose);
 
             effect.Run();
 
@@ -149,9 +199,7 @@ public class UIElement : DynamicObject, INotifyPropertyChanged
 
             PropertyChanged += handler;
 
-            WinUIRenderer.RegisterNativeCleanup(
-                control,
-                () => PropertyChanged -= handler);
+            registerCleanup(() => PropertyChanged -= handler);
         }
     }
 
@@ -242,6 +290,18 @@ public class UIElement : DynamicObject, INotifyPropertyChanged
         ApplyTemplateScopes(control, this);
     }
 
+    // Capture the prepared stylesheet once, while rendering the owner.
+    // Later native presentations can reuse it without reapplying logical rules.
+    internal Action<T> CaptureTemplateScopes<T>()
+    {
+        var prepared = _preparedStylesheet;
+        return control =>
+        {
+            prepared?.Invoke(control!, typeof(T));
+            ApplyTemplateScopes(control, this);
+        };
+    }
+
     private void ApplyTemplateScopes<T>(T control, UIElement target)
     {
         OwnershipParent?.ApplyTemplateScopes(control, target);
@@ -263,6 +323,27 @@ public class UIElement : DynamicObject, INotifyPropertyChanged
     private UIContainer? _parent;
 
     private List<UIElement>? _ownedRoots;
+    internal IReadOnlyList<UIElement> OwnedRoots =>
+        _ownedRoots is { } roots ? roots : Array.Empty<UIElement>();
+    internal UILayer? LayerReservation { get; private set; }
+
+    internal void ReserveLayerRoot(UILayer layer)
+    {
+        VerifyOwnershipMutation();
+        VerifySubtreeAccess();
+        if (LayerReservation != null || LogicalParent != null || OwningWindow != null ||
+            SubrootOwner != null || IsMounted || _mountCount != 0)
+            throw new LogicalContractException("The layer content already has logical or native ownership.");
+        LayerReservation = layer;
+    }
+
+    internal void ReleaseLayerRoot(UILayer layer)
+    {
+        VerifyAccess();
+        if (!ReferenceEquals(LayerReservation, layer) || SubrootOwner != null || IsMounted)
+            throw new LogicalContractException("Layer root cannot be released while owned or mounted.");
+        LayerReservation = null;
+    }
 
     internal UIElement? SubrootOwner { get; private set; }
 
@@ -305,7 +386,7 @@ public class UIElement : DynamicObject, INotifyPropertyChanged
         UIElementCollection.VerifyNotApplyingReconciliation();
     }
 
-    private void ValidateIncomingRoot(UIElement root)
+    private void ValidateIncomingRoot(UIElement root, UILayer? layer = null)
     {
         ArgumentNullException.ThrowIfNull(root);
 
@@ -313,7 +394,8 @@ public class UIElement : DynamicObject, INotifyPropertyChanged
 
         CollectionAcquisitionScope.ValidateSubrootAcquisition(root, this);
 
-        if (root.LogicalParent != null ||
+        if (!ReferenceEquals(root.LayerReservation, layer) ||
+            root.LogicalParent != null ||
             root.OwningWindow != null ||
             root.SubrootOwner != null)
             throw new LogicalContractException(
@@ -348,10 +430,15 @@ public class UIElement : DynamicObject, INotifyPropertyChanged
                 "Owned roots must be unmounted before release.");
     }
 
-    protected void AcquireSubroot(UIElement root)
+    protected void AcquireSubroot(UIElement root) => AcquireSubrootCore(root, null);
+
+    internal void AcquireLayerSubroot(UIElement root, UILayer layer)
+        => AcquireSubrootCore(root, layer);
+
+    private void AcquireSubrootCore(UIElement root, UILayer? layer)
     {
         VerifyOwnershipMutation();
-        ValidateIncomingRoot(root);
+        ValidateIncomingRoot(root, layer);
 
         _ownedRoots ??= new();
         _ownedRoots.Add(root);
@@ -437,6 +524,15 @@ public class UIElement : DynamicObject, INotifyPropertyChanged
             !ReferenceEquals(element.LogicalParent, root))
             return;
 
+        if (root.LayerReservation is { OwnerManagedPresentation: false } layer &&
+            ReferenceEquals(layer.Owner, this))
+        {
+            var members = new List<UIElement>(root.Children);
+            members.Remove(element);
+            ReconcileSubroot(root, members, static () => { }, static () => { }, static () => { });
+            return;
+        }
+
         OnSubrootDeferredDelete(root, element);
     }
 
@@ -464,6 +560,111 @@ public class UIElement : DynamicObject, INotifyPropertyChanged
                 "The source component does not belong to the subroot.");
 
         OnSubrootAcquisitionRelease(root, element);
+    }
+
+    private sealed record NativePresentation(
+        FrameworkElement Native, object Scope, Action InvalidateBounds);
+
+    private List<NativePresentation>? _nativeRepresentations;
+
+    internal void RegisterNativeRepresentation(
+        FrameworkElement native, object scope, Action invalidateBounds)
+    {
+        VerifyAccess();
+
+        var presentations = _nativeRepresentations ??= new();
+        foreach (var existing in presentations)
+            if (ReferenceEquals(existing.Native, native) ||
+                ReferenceEquals(existing.Scope, scope))
+                throw new InvalidOperationException(
+                    "The logical element already has a representation in this presentation scope.");
+
+        presentations.Add(new(native, scope, invalidateBounds));
+    }
+
+    internal void UnregisterNativeRepresentation(FrameworkElement native, object scope)
+    {
+        VerifyAccess();
+
+        _nativeRepresentations?.RemoveAll(p =>
+            ReferenceEquals(p.Native, native) && ReferenceEquals(p.Scope, scope));
+
+        if (_nativeRepresentations?.Count == 0)
+            _nativeRepresentations = null;
+    }
+
+    internal Size MeasureContribution(Size available, object? scope = null)
+    {
+        VerifyAccess();
+
+        FrameworkElement? native = null;
+
+        if (_nativeRepresentations is { } presentations)
+            for (int i = presentations.Count - 1; i >= 0; i--)
+            {
+                var candidate = presentations[i];
+
+                if (scope == null || ReferenceEquals(candidate.Scope, scope))
+                {
+                    native = candidate.Native;
+                    break;
+                }
+            }
+
+        if (native == null)
+            throw new InvalidOperationException(
+                "Cannot measure an element without a native representation in this presentation.");
+
+        native.Measure(available);
+
+        return native.DesiredSize;
+    }
+
+    /// <summary>
+    /// The render rectangle transformed into XAML-root coordinates, or null
+    /// when no representation is loaded. With simultaneous mounts, returns
+    /// the most recently attached loaded representation.
+    /// </summary>
+    /// <remarks>
+    /// RenderSize describes the arranged rectangle; native ActualWidth and
+    /// ActualHeight may instead describe control-specific content metrics.
+    /// The rectangle is not a pixel-coverage or clipping measurement.
+    /// </remarks>
+    public Rect? Bounds
+    {
+        get
+        {
+            VerifyAccess();
+
+            if (_nativeRepresentations is not { } presentations)
+                return null;
+
+            for (int i = presentations.Count - 1; i >= 0; i--)
+            {
+                var native = presentations[i].Native;
+
+                if (native.XamlRoot == null || !native.IsLoaded)
+                    continue;
+
+                return native.TransformToVisual(null).TransformBounds(
+                    new Rect(0, 0, native.RenderSize.Width, native.RenderSize.Height));
+            }
+
+            return null;
+        }
+    }
+
+    internal FrameworkElement? FindLoadedNative(XamlRoot root)
+    {
+        VerifyAccess();
+        if (_nativeRepresentations is not { } presentations) return null;
+        for (int i = presentations.Count - 1; i >= 0; i--)
+        {
+            var native = presentations[i].Native;
+            if (native.IsLoaded && ReferenceEquals(native.XamlRoot, root))
+                return native;
+        }
+        return null;
     }
 
     private readonly object _affinityLock = new();
@@ -611,25 +812,46 @@ public class UIElement : DynamicObject, INotifyPropertyChanged
             : throw new NotSupportedException(
                 $"Cloning is not supported by '{GetType().Name}'.");
 
+    [ThreadStatic] private static int _cloneDepth;
+    [ThreadStatic] private static bool _cloneContainsLayers;
+
     internal UIElement CloneCore()
     {
         VerifySubtreeAccess();
 
-        return ReactiveEffect.Untracked(() =>
+        bool outermost = _cloneDepth == 0;
+        _cloneDepth++;
+        if (_layers is { Count: > 0 }) _cloneContainsLayers = true;
+        try
         {
-            var clone = CreateClone();
-
-            ValidateClone(clone);
-            CopyDeclarationsTo(clone);
-
-            if (this is UIContainer source &&
-                clone is UIContainer destination)
+            return ReactiveEffect.Untracked(() =>
             {
-                source.CloneCompositionTo(destination);
-            }
+                var clone = CreateClone();
 
-            return clone;
-        });
+                ValidateClone(clone);
+                CopyDeclarationsTo(clone);
+
+                if (this is UIContainer source &&
+                    clone is UIContainer destination)
+                {
+                    source.CloneCompositionTo(destination);
+                }
+
+                if (_layers is { Count: > 0 } layers)
+                    foreach (var layer in layers)
+                        clone.Layers.Add(layer.CloneLayer());
+
+                if (outermost && _cloneContainsLayers)
+                    UILayerCollection.RemapClonedAnchors(this, clone);
+
+                return clone;
+            });
+        }
+        finally
+        {
+            _cloneDepth--;
+            if (outermost) _cloneContainsLayers = false;
+        }
     }
 
     private void ValidateClone(UIElement clone)
@@ -650,7 +872,7 @@ public class UIElement : DynamicObject, INotifyPropertyChanged
 
         if (clone.LogicalParent != null ||
             clone.OwningWindow != null ||
-            clone.SubrootOwner != null)
+            clone.SubrootOwner != null || clone.LayerReservation != null)
             throw new InvalidOperationException(
                 "A clone cannot have existing ownership.");
 
@@ -669,6 +891,7 @@ public class UIElement : DynamicObject, INotifyPropertyChanged
     {
         clone._name = _name;
         clone.ExplicitSolution = ExplicitSolution;
+        clone._layoutBounds = _layoutBounds;
 
         clone._tags = _tags == null
             ? null
@@ -835,4 +1058,64 @@ public class UIElement : DynamicObject, INotifyPropertyChanged
 
     internal void NotifyEligibilityChanged()
         => OnPropertyChanged(nameof(IsEligible));
+
+    private NaturalBoundsContext? _naturalBoundsContext;
+
+    private Size _naturalBoundsAvailable;
+    private object? _naturalBoundsScope;
+
+    private bool _isDefiningBounds;
+
+    /// <summary>Accesses the natural-size definition for the current measurement pass.</summary>
+    protected NaturalBoundsContext NaturalBounds
+    {
+        get
+        {
+            if (!_isDefiningBounds)
+                throw new InvalidOperationException(
+                    "Natural bounds can only be accessed during DefineBounds().");
+
+            return _naturalBoundsContext ??=
+                new NaturalBoundsContext(this, _naturalBoundsAvailable, _naturalBoundsScope);
+        }
+    }
+
+    internal Size MeasureNaturalBounds(
+    Size available,
+    Func<Size, Size> original,
+    object? scope = null)
+    {
+        if (_isDefiningBounds)
+            throw new InvalidOperationException(
+                "Recursive natural bounds definition is not allowed.");
+
+        _naturalBoundsAvailable = available;
+        _naturalBoundsScope = scope;
+        _isDefiningBounds = true;
+
+        NaturalBoundsContext? context;
+
+        try
+        {
+            DefineBounds();
+
+            context = _naturalBoundsContext;
+        }
+        finally
+        {
+            _isDefiningBounds = false;
+            _naturalBoundsContext = null;
+            _naturalBoundsAvailable = default;
+            _naturalBoundsScope = null;
+        }
+
+        var natural = original(available);
+
+        return context?.Resolve(natural) ?? natural;
+    }
+
+    /// <summary>Optionally defines natural size before explicit spatial geometry is resolved.</summary>
+    /// <remarks>Unset axes use original native measurement. Do not mutate layout or composition during measurement.</remarks>
+    protected virtual void DefineBounds()
+    { }
 }

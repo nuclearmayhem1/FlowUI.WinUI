@@ -221,7 +221,8 @@ public static class CompositionSolutionTest
         Check(root.Add((object)new int[2, 2]) is UICollection2D<int>, "Boxed matrix");
         Check(root.Add((object)new List<int>()) is UICollectionList<int>, "Boxed list");
         Check(root.Add((object)new ArrayList())?.GetType() == typeof(UICollection), "Non-generic fallback");
-        Check(root.Add((object)new int[1, 1, 1])?.GetType() == typeof(UICollection), "Higher rank fallback");
+        Check(root.Add((object)new int[1, 1, 1]) is UICollection3D<int>, "Boxed 3D array");
+        Check(root.Add((object)new int[1, 1, 1, 1])?.GetType() == typeof(UICollection), "Higher rank fallback");
         Check(root.Add((object)"abc") is UIText, "String remains singular");
     }
 

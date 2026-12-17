@@ -37,11 +37,12 @@ public class UIError : Component<UIError, InfoBar>
         _isClosable = Property(nameof(IsClosable), false);
     }
 
-    protected override InfoBar Create() => new()
-    {
-        IsOpen = true,
-        Severity = InfoBarSeverity.Error
-    };
+    protected override InfoBar Create()
+        => ComponentPipeline.CreateNative<InfoBar>(native =>
+        {
+            native.IsOpen = true;
+            native.Severity = InfoBarSeverity.Error;
+        });
 
     protected override void Configure(ComponentContext<InfoBar> context)
     {

@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
+using FlowUI.WinUI.Core.Component.Solution;
 using FlowUI.WinUI.Core.Component;
 using FlowUI.WinUI.Core.Component.Field;
 using Microsoft.UI.Xaml;
@@ -19,6 +21,8 @@ public class UIField : Component<UIField, ContentControl>
     private ComponentContext<ContentControl>? _context;
     private List<Action>? _synchronizers;
     private object? _generation;
+    private readonly bool _rankThree;
+    private Array? _representedArray;
 
     public object? Value { get => _value.Value; set => _value.Value = value; }
     public bool CanEdit { get => _canEdit.Value; set => _canEdit.Value = value; }
@@ -37,6 +41,7 @@ public class UIField : Component<UIField, ContentControl>
         ValueType = valueType;
         Parameters = parameters ?? ExpressionParameters.Empty;
         Implementation = implementation;
+        _rankThree = !placeholder && implementation == null && valueType.IsArray && valueType.GetArrayRank() == 3;
         // Collection-valued fields retain their logical value until the collection integration batch.
         if (!placeholder && (implementation != null || !IsCollectionType(valueType)))
             _prepared = FieldImplementationPipeline.Prepare(valueType, implementation, Parameters);
@@ -70,6 +75,7 @@ public class UIField : Component<UIField, ContentControl>
 
     private void Synchronize()
     {
+        if (_rankThree && !ReferenceEquals(Value, _representedArray)) { Rebuild(); return; }
         var callbacks = _synchronizers;
         if (callbacks == null) return;
         foreach (var callback in callbacks.ToArray())
@@ -81,7 +87,7 @@ public class UIField : Component<UIField, ContentControl>
 
     private void Rebuild()
     {
-        if (_prepared == null) return;
+        if (_prepared == null && !_rankThree) return;
         _generation = null;
         _synchronizers = null;
         if (_presentation != null)
@@ -100,10 +106,10 @@ public class UIField : Component<UIField, ContentControl>
         _generation = generation;
         try
         {
-            var presentation = FieldImplementationPipeline.Execute(_prepared, () => Value,
+            var presentation = _rankThree ? BuildRankThree(generation, callbacks) : FieldImplementationPipeline.Execute(_prepared!, () => Value,
                 () => ReferenceEquals(_generation, generation) && editable && CanEdit,
                 v => { if (ReferenceEquals(_generation, generation)) SetFromUI(v); }, Parameters, callbacks.Add);
-            AcquireSubroot(presentation);
+            if (presentation != null) AcquireSubroot(presentation);
             _presentation = presentation;
             _synchronizers = callbacks;
         }
@@ -116,6 +122,34 @@ public class UIField : Component<UIField, ContentControl>
         MountPresentation();
     }
 
+    private UIElement? BuildRankThree(object generation, List<Action> callbacks)
+    {
+        _representedArray = Value as Array;
+        if (_representedArray is not { } array) return null;
+        var structure = SolutionNormalizer.Normalize(array, ValueType);
+        var solution = SolutionResolver.Resolve(structure, null);
+        var prepared = FieldImplementationPipeline.Prepare(ValueType.GetElementType()!, null, Parameters);
+        bool Active() => ReferenceEquals(_generation, generation) && ReferenceEquals(Value, array) && CanEdit;
+        var context = new SolutionContext(structure, 0, !CanEdit, null, (member, explicitSolution) =>
+        {
+            if (explicitSolution != null)
+                return SolutionPipeline.Solve(member.Value, member.DeclaredType, explicitSolution);
+            var indices = member.Coordinates.Select((coordinate, axis) => coordinate + array.GetLowerBound(axis)).ToArray();
+            return FieldImplementationPipeline.Execute(prepared,
+                () => array.GetValue(indices), Active,
+                value =>
+                {
+                    if (!Active()) return;
+                    var committed = FieldImplementationPipeline.Coerce(prepared, value);
+                    if (Equals(array.GetValue(indices), committed)) return;
+                    array.SetValue(committed, indices);
+                    NotifyValueChanged();
+                    OnEdited?.Invoke(array);
+                }, Parameters, callbacks.Add);
+        }, Parameters);
+        return solution.Execute(context);
+    }
+
     private void MountPresentation()
     {
         if (_context == null || _presentation == null) return;
@@ -124,12 +158,14 @@ public class UIField : Component<UIField, ContentControl>
         catch { _context.UnmountSubroot(_presentation); throw; }
     }
 
-    protected override ContentControl Create() => new()
-    {
-        Padding = new Thickness(0), BorderThickness = new Thickness(0),
-        HorizontalContentAlignment = HorizontalAlignment.Stretch,
-        VerticalContentAlignment = VerticalAlignment.Stretch
-    };
+    protected override ContentControl Create()
+        => ComponentPipeline.CreateNative<ContentControl>(native =>
+        {
+            native.Padding = new Thickness(0);
+            native.BorderThickness = new Thickness(0);
+            native.HorizontalContentAlignment = HorizontalAlignment.Stretch;
+            native.VerticalContentAlignment = VerticalAlignment.Stretch;
+        });
 
     protected override void Configure(ComponentContext<ContentControl> context)
     {

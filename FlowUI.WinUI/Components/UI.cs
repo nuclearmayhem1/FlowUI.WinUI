@@ -299,14 +299,14 @@ public class UI<T> : FlowElement, INativeElement, INativeConfigurable<UI<T>, T> 
     {
         if (_bindings.Count == 0)
         {
-            var control = new T();
+            var control = ComponentPipeline.CreateNative<T>();
             ApplyNative(control);
             return control;
         }
 
-        return ComponentPipeline.Render(
+        return ComponentPipeline.Render<T>(
             this,
-            () => new T(),
+            ComponentPipeline.CreateNative<T>,
             connect: ConnectBindings);
     }
 

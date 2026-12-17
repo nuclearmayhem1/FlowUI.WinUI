@@ -79,6 +79,8 @@ internal static class CompositionResolver
         => Temporary(source, () => new UICollection1D<T>(source, solution));
     internal static CompositionResult ResolveArray<T>(T[,] source, SolutionDeclaration? solution = null)
         => Temporary(source, () => new UICollection2D<T>(source, solution));
+    internal static CompositionResult ResolveArray<T>(T[,,] source, SolutionDeclaration? solution = null)
+        => Temporary(source, () => new UICollection3D<T>(source, solution));
     internal static CompositionResult ResolveList<T>(IList<T> source, SolutionDeclaration? solution = null)
         => Temporary(source, () => new UICollectionList<T>(source, solution));
     internal static CompositionResult ResolveReadOnlyList<T>(IReadOnlyList<T> source, SolutionDeclaration? solution = null)
@@ -136,6 +138,8 @@ internal static class CompositionResolver
                 wrapper = typeof(UICollection1D<>).MakeGenericType(type.GetElementType()!);
             else if (array.Rank == 2 && array.GetLowerBound(0) == 0 && array.GetLowerBound(1) == 0)
                 wrapper = typeof(UICollection2D<>).MakeGenericType(type.GetElementType()!);
+            else if (array.Rank == 3 && array.GetLowerBound(0) == 0 && array.GetLowerBound(1) == 0 && array.GetLowerBound(2) == 0)
+                wrapper = typeof(UICollection3D<>).MakeGenericType(type.GetElementType()!);
         }
         else if (wrapper == null)
         {

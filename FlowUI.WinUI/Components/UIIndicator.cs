@@ -22,12 +22,13 @@ public class UIIndicator : Component<UIIndicator, Ellipse>
         _isOn = Property(nameof(IsOn), isOn);
     }
 
-    protected override Ellipse Create() => new()
-    {
-        Width = 10,
-        Height = 10,
-        IsHitTestVisible = false
-    };
+    protected override Ellipse Create()
+        => ComponentPipeline.CreateNative<Ellipse>(native =>
+        {
+            native.Width = 10;
+            native.Height = 10;
+            native.IsHitTestVisible = false;
+        });
 
     protected override void Configure(
         ComponentContext<Ellipse> context)

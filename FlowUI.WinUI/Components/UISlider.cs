@@ -53,12 +53,13 @@ public class UISlider : Component<UISlider, Slider>
         if (!CommitOnRelease.Value) OnValueCommitted?.Invoke(clamped);
     }
 
-    protected override Slider Create() => new()
-    {
-        Minimum = Minimum.Value,
-        Maximum = Maximum.Value,
-        Value = Value.Value
-    };
+    protected override Slider Create()
+        => ComponentPipeline.CreateNative<Slider>(native =>
+        {
+            native.Minimum = Minimum.Value;
+            native.Maximum = Maximum.Value;
+            native.Value = Value.Value;
+        });
 
     protected override void Configure(ComponentContext<Slider> context)
     {

@@ -796,7 +796,7 @@ public class UIElementCollection : ObservableCollection<UIElement>
             throw new LogicalContractException(
                 "Window-owned roots must be released before insertion.");
 
-        if (element.SubrootOwner != null)
+        if (element.SubrootOwner != null || element.LayerReservation != null)
             throw new LogicalContractException(
                 "Component-owned roots must be released before insertion.");
 

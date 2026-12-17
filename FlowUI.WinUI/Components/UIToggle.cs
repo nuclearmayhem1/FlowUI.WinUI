@@ -41,8 +41,6 @@ public class UIToggle : Component<UIToggle, ToggleSwitch>
             OnToggledOff?.Invoke();
     }
 
-    protected override ToggleSwitch Create() => new();
-
     protected override void Configure(ComponentContext<ToggleSwitch> context)
     {
         context.Bind(IsOn, (native, value) => native.IsOn = value);

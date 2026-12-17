@@ -14,8 +14,6 @@ public class UIExpander : ContainerComponent<UIExpander, Expander>
         IsExpanded = Property(nameof(IsExpanded), true);
     }
 
-    protected override Expander Create() => new();
-
     protected override IChildHost CreateChildHost(Expander native)
     {
         var panel = new StackPanel();

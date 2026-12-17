@@ -30,9 +30,9 @@ public partial class UIFlexGrid :
 
     FrameworkElement IComponent.RenderComponent()
     {
-        return ComponentPipeline.Render(
+        return ComponentPipeline.Render<Border>(
             this,
-            () => new Border(),
+            ComponentPipeline.CreateNative<Border>,
             connect: context =>
             {
                 var content = context.MountSubroot(_composition);

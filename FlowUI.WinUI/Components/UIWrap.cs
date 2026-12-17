@@ -14,8 +14,6 @@ public class UIWrap : ContainerComponent<UIWrap, WrapPanel>
         Orientation = Property(nameof(Orientation), orientation);
     }
 
-    protected override WrapPanel Create() => new();
-
     protected override IChildHost CreateChildHost(WrapPanel native)
         => ChildHost.Panel(native);
 

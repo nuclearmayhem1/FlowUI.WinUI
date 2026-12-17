@@ -19,6 +19,9 @@ public class UIGrid : UIContainer,
 
     private event Action? CompositionChanged;
 
+    // Optional shared native panel styling supplied by a compound owner.
+    internal Action<UIGrid, ComponentContext<Grid>>? ConfigureOwnerNative { get; init; }
+
     public int RowCount => _elements.GetLength(0);
     public int ColumnCount => _elements.GetLength(1);
 
@@ -40,10 +43,13 @@ public class UIGrid : UIContainer,
     public void SetElements(FlowElement[,] elements)
         => SetElements(elements, null, null);
 
+    internal void SetElements(FlowElement[,] elements, FlowElement authority)
+        => SetElements(elements, null, null, authority: authority);
+
     private void SetElements(
         FlowElement[,] elements,
         FlowElement? namedElement,
-        string? assignedName, Action? committed = null)
+        string? assignedName, Action? committed = null, FlowElement? authority = null)
     {
         VerifyAccess();
 
@@ -75,7 +81,7 @@ public class UIGrid : UIContainer,
         var previous = _elements;
         var previousCoordinates = _coordinates;
 
-        ReconcileChildren(
+        Children.Reconcile(
             members,
             apply: () =>
             {
@@ -89,7 +95,7 @@ public class UIGrid : UIContainer,
             },
             commit: PublishCompositionChanged,
             namedElement: namedElement,
-            assignedName: assignedName, committed: committed);
+            assignedName: assignedName, authority: authority, committed: committed);
     }
 
     public FlowElement this[int row, int column]
@@ -202,7 +208,7 @@ public class UIGrid : UIContainer,
     }
 
     protected override FlowElement CreateClone()
-        => new UIGrid();
+        => new UIGrid { ConfigureOwnerNative = ConfigureOwnerNative };
 
     protected internal override void CloneCompositionTo(
         UIContainer destination)
@@ -234,19 +240,45 @@ public class UIGrid : UIContainer,
     {
         NativeGridHost? host = null;
 
-        return ComponentPipeline.RenderContainer(
+        return ComponentPipeline.RenderContainer<Grid>(
             this,
-            () => new Grid(),
+            ComponentPipeline.CreateNative<Grid>,
             grid => host = new NativeGridHost(this, grid),
+            configure: null,
             connect: context =>
             {
+                ConfigureOwnerNative?.Invoke(this, context);
                 Action refresh = host!.Refresh;
 
                 context.Subscribe(
                     () => CompositionChanged += refresh,
                     () => CompositionChanged -= refresh);
+            }, configureNative: ConfigureOwnerNative == null);
+    }
+
+    internal void RefreshDefinitions(Grid grid)
+    {
+        while (grid.RowDefinitions.Count > RowCount)
+            grid.RowDefinitions.RemoveAt(
+                grid.RowDefinitions.Count - 1);
+
+        while (grid.RowDefinitions.Count < RowCount)
+            grid.RowDefinitions.Add(new RowDefinition
+            {
+                Height = new GridLength(1, GridUnitType.Star)
+            });
+
+        while (grid.ColumnDefinitions.Count > ColumnCount)
+            grid.ColumnDefinitions.RemoveAt(
+                grid.ColumnDefinitions.Count - 1);
+
+        while (grid.ColumnDefinitions.Count < ColumnCount)
+            grid.ColumnDefinitions.Add(new ColumnDefinition
+            {
+                Width = new GridLength(1, GridUnitType.Star)
             });
     }
+
 
     private sealed class NativeGridHost : IChildHost
     {
@@ -264,28 +296,7 @@ public class UIGrid : UIContainer,
             RefreshDefinitions();
         }
 
-        private void RefreshDefinitions()
-        {
-            while (_grid.RowDefinitions.Count > _owner.RowCount)
-                _grid.RowDefinitions.RemoveAt(
-                    _grid.RowDefinitions.Count - 1);
-
-            while (_grid.RowDefinitions.Count < _owner.RowCount)
-                _grid.RowDefinitions.Add(new RowDefinition
-                {
-                    Height = new GridLength(1, GridUnitType.Star)
-                });
-
-            while (_grid.ColumnDefinitions.Count > _owner.ColumnCount)
-                _grid.ColumnDefinitions.RemoveAt(
-                    _grid.ColumnDefinitions.Count - 1);
-
-            while (_grid.ColumnDefinitions.Count < _owner.ColumnCount)
-                _grid.ColumnDefinitions.Add(new ColumnDefinition
-                {
-                    Width = new GridLength(1, GridUnitType.Star)
-                });
-        }
+        private void RefreshDefinitions() => _owner.RefreshDefinitions(_grid);
 
         private void Place(
             FlowElement element,

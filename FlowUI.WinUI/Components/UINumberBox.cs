@@ -29,7 +29,11 @@ public class UINumberBox : Component<UINumberBox, NumberBox>
         CanEdit = Property(nameof(CanEdit), true);
         PlaceholderText = Property(nameof(PlaceholderText), "");
     }
-    protected override NumberBox Create() => new() { SpinButtonPlacementMode = NumberBoxSpinButtonPlacementMode.Inline };
+    protected override NumberBox Create()
+        => ComponentPipeline.CreateNative<NumberBox>(native =>
+        {
+            native.SpinButtonPlacementMode = NumberBoxSpinButtonPlacementMode.Inline;
+        });
     protected override void Configure(ComponentContext<NumberBox> context)
     {
         void Sync(NumberBox n)

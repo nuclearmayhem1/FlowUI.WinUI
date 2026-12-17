@@ -89,7 +89,9 @@ public static class SolutionExtensions
     [OverloadResolutionPriority(5)] public static ExplicitExpression<T[],R> SetExplicit<T,R>(this T[] source, SolutionDeclaration<R> solution) where R : UIElement => new(source,solution);
     [OverloadResolutionPriority(5)] public static ExplicitExpression<T[]> SetExplicit<T>(this T[] source, SolutionDeclaration solution) => new(source,solution);
     [OverloadResolutionPriority(5)] public static ExplicitExpression<T[,],R> SetExplicit<T,R>(this T[,] source, SolutionDeclaration<R> solution) where R : UIElement => new(source,solution);
+    [OverloadResolutionPriority(5)] public static ExplicitExpression<T[,,],R> SetExplicit<T,R>(this T[,,] source, SolutionDeclaration<R> solution) where R : UIElement => new(source,solution);
     [OverloadResolutionPriority(5)] public static ExplicitExpression<T[,]> SetExplicit<T>(this T[,] source, SolutionDeclaration solution) => new(source,solution);
+    [OverloadResolutionPriority(5)] public static ExplicitExpression<T[,,]> SetExplicit<T>(this T[,,] source, SolutionDeclaration solution) => new(source,solution);
     [OverloadResolutionPriority(4)] public static ExplicitExpression<IList<T>,R> SetExplicit<T,R>(this IList<T> source, SolutionDeclaration<R> solution) where R : UIElement => new(source,solution);
     [OverloadResolutionPriority(4)] public static ExplicitExpression<IList<T>> SetExplicit<T>(this IList<T> source, SolutionDeclaration solution) => new(source,solution);
     [OverloadResolutionPriority(3)] public static ExplicitExpression<IReadOnlyList<T>,R> SetExplicit<T,R>(this IReadOnlyList<T> source, SolutionDeclaration<R> solution) where R : UIElement => new(source,solution);
@@ -130,6 +132,7 @@ public static class SolutionExtensions
     [OverloadResolutionPriority(9)] public static ExplicitExpression<Guid,R> SetExplicit<R>(this ExplicitExpression<Guid> source, SolutionDeclaration<R> solution) where R : UIElement => new(CheckedSource(source, source.Source), solution);
     [OverloadResolutionPriority(9)] public static ExplicitExpression<T[],R> SetExplicit<T,R>(this ExplicitExpression<T[]> source, SolutionDeclaration<R> solution) where R : UIElement => new(CheckedSource(source, source.Source), solution);
     [OverloadResolutionPriority(9)] public static ExplicitExpression<T[,],R> SetExplicit<T,R>(this ExplicitExpression<T[,]> source, SolutionDeclaration<R> solution) where R : UIElement => new(CheckedSource(source, source.Source), solution);
+    [OverloadResolutionPriority(9)] public static ExplicitExpression<T[,,],R> SetExplicit<T,R>(this ExplicitExpression<T[,,]> source, SolutionDeclaration<R> solution) where R : UIElement => new(CheckedSource(source, source.Source), solution);
     [OverloadResolutionPriority(9)] public static ExplicitExpression<IList<T>,R> SetExplicit<T,R>(this ExplicitExpression<IList<T>> source, SolutionDeclaration<R> solution) where R : UIElement => new(CheckedSource(source, source.Source), solution);
     [OverloadResolutionPriority(9)] public static ExplicitExpression<IReadOnlyList<T>,R> SetExplicit<T,R>(this ExplicitExpression<IReadOnlyList<T>> source, SolutionDeclaration<R> solution) where R : UIElement => new(CheckedSource(source, source.Source), solution);
     [OverloadResolutionPriority(9)] public static ExplicitExpression<IEnumerable<T>,R> SetExplicit<T,R>(this ExplicitExpression<IEnumerable<T>> source, SolutionDeclaration<R> solution) where R : UIElement => new(CheckedSource(source, source.Source), solution);

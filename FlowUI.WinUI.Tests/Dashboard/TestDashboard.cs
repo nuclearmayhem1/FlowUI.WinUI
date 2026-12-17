@@ -45,7 +45,7 @@ public sealed class TestDashboard
         {
             new UIText("Test suites").Tag("Caption"),
 
-            RunButton("Run all", true, true, true, true, true, true, true, true, true, true, true, true)
+            RunButton("Run all", true, true, true, true, true, true, true, true, true, true, true, true, spatial: true, compatibility: true, layering: true, foldout: true, grid3D: true, stackStacking: true, image: true)
                 .Tag("RunAll"),
 
             new UIFlexGrid(new FlowElement[,]
@@ -69,8 +69,18 @@ public sealed class TestDashboard
                     RunButton("Lifted expressions", false, false, liftedExpressions: true),
                     RunButton("Fields", false, false, fields: true),
                     RunButton("TreeView", false, false, treeView: true)
+                },
+                {
+                    RunButton("Spatial layout", false, false, spatial: true),
+                    RunButton("Component compatibility", false, false, compatibility: true),
+                    RunButton("Both spatial suites", false, false, spatial: true, compatibility: true)
                 }
-            })
+            }),
+            RunButton("Window layering", false, false, layering: true),
+            RunButton("Foldout", false, false, foldout: true),
+            RunButton("UIGrid3D", false, false, grid3D: true),
+            RunButton("UIStack stacking", false, false, stackStacking: true),
+            RunButton("UIImage", false, false, image: true)
         }.Tag("TestControls"),
 
         new UIProgress()
@@ -107,9 +117,16 @@ public sealed class TestDashboard
         bool composition = false,
         bool liftedExpressions = false,
         bool fields = false,
-        bool treeView = false)
+        bool treeView = false,
+        bool spatial = false,
+        bool compatibility = false,
+        bool layering = false,
+        bool foldout = false,
+        bool grid3D = false,
+        bool stackStacking = false,
+        bool image = false)
         => new UIButton(text, async () =>
-            await RunAsync(pipeline, omnibus, evaluation, structural, subroot, geometry, nativeLayout, appearance, composition, liftedExpressions, fields, treeView))
+            await RunAsync(pipeline, omnibus, evaluation, structural, subroot, geometry, nativeLayout, appearance, composition, liftedExpressions, fields, treeView, spatial, compatibility, layering, foldout, grid3D, stackStacking, image))
             .Native(x => x.IsEnabled = !_running.Value);
 
     private async Task RunAsync(
@@ -124,7 +141,14 @@ public sealed class TestDashboard
         bool composition,
         bool liftedExpressions,
         bool fields,
-        bool treeView)
+        bool treeView,
+        bool spatial,
+        bool compatibility,
+        bool layering,
+        bool foldout,
+        bool grid3D,
+        bool stackStacking,
+        bool image)
     {
         if (_running.Value)
             return;
@@ -234,6 +258,55 @@ public sealed class TestDashboard
                 _status.Value = "Running UITreeView";
                 await Task.Yield();
                 _results.Add(await UITreeViewTest.RunAsync(_testHost));
+            }
+
+            if (spatial)
+            {
+                _status.Value = "Running Spatial Layout";
+                await Task.Yield();
+                _results.Add(await SpatialLayoutTest.RunAsync(_testHost));
+            }
+
+            if (compatibility)
+            {
+                _status.Value = "Running Spatial Component Compatibility";
+                await Task.Yield();
+                _results.Add(await SpatialLayoutTest.RunCompatibilityAsync(_testHost));
+            }
+
+            if (layering)
+            {
+                _status.Value = "Running window layering";
+                await Task.Yield();
+                _results.Add(await LayeringTest.RunAsync());
+            }
+
+            if (foldout)
+            {
+                _status.Value = "Running Foldout";
+                await Task.Yield();
+                _results.Add(await FoldoutTest.RunAsync());
+            }
+
+            if (grid3D)
+            {
+                _status.Value = "Running UIGrid3D";
+                await Task.Yield();
+                _results.Add(await UIGrid3DTest.RunAsync());
+            }
+
+            if (stackStacking)
+            {
+                _status.Value = "Running UIStack stacking";
+                await Task.Yield();
+                _results.Add(await UIStackStackingTest.RunAsync());
+            }
+
+            if (image)
+            {
+                _status.Value = "Running UIImage";
+                await Task.Yield();
+                _results.Add(await UIImageTest.RunAsync());
             }
 
             _status.Value = "Execution completed";

@@ -12,8 +12,6 @@ public class UIText : Component<UIText, TextBlock>
         Text = Property(nameof(Text), text);
     }
 
-    protected override TextBlock Create() => new();
-
     protected override void Configure(ComponentContext<TextBlock> context)
     {
         context.Bind(Text, (native, value) => native.Text = value);

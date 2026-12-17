@@ -31,7 +31,6 @@ public class UITextBox : Component<UITextBox, TextBox>
 
     internal void SetCommitBaseline(string text) => _baseline = text;
 
-    protected override TextBox Create() => new();
     protected override void Configure(ComponentContext<TextBox> context)
     {
         context.Bind(Text, (n, v) => { if (n.Text != v) n.Text = v; });

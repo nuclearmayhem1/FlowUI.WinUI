@@ -3,6 +3,8 @@ using System.Collections.Generic;
 
 namespace FlowUI.WinUI.Core;
 
+/// <summary>Applies passive logical and native presentation conventions during rendering.</summary>
+/// <remarks>Logical rules match polymorphically and may configure LayoutBounds; native rules match the projected type exactly.</remarks>
 public abstract partial class Stylesheet
 {
     private sealed record StylesheetRule(

@@ -57,8 +57,11 @@ public static class CompositionExtensions
     [OverloadResolutionPriority(8)] public static C With<C,T>(this C container, ExplicitExpression<T[]> source) where C : UIContainer { container.Add(source); return container; }
     [OverloadResolutionPriority(8)] public static C With<C,T,R>(this C container, ExplicitExpression<T[],R> source) where C : UIContainer where R : UIElement { container.Add(source); return container; }
     [OverloadResolutionPriority(4)] public static C With<C,T>(this C container, T[,] source) where C : UIContainer { container.Add(source); return container; }
+    [OverloadResolutionPriority(4)] public static C With<C,T>(this C container, T[,,] source) where C : UIContainer { container.Add(source); return container; }
     [OverloadResolutionPriority(8)] public static C With<C,T>(this C container, ExplicitExpression<T[,]> source) where C : UIContainer { container.Add(source); return container; }
+    [OverloadResolutionPriority(8)] public static C With<C,T>(this C container, ExplicitExpression<T[,,]> source) where C : UIContainer { container.Add(source); return container; }
     [OverloadResolutionPriority(8)] public static C With<C,T,R>(this C container, ExplicitExpression<T[,],R> source) where C : UIContainer where R : UIElement { container.Add(source); return container; }
+    [OverloadResolutionPriority(8)] public static C With<C,T,R>(this C container, ExplicitExpression<T[,,],R> source) where C : UIContainer where R : UIElement { container.Add(source); return container; }
     [OverloadResolutionPriority(3)] public static C With<C,T>(this C container, IList<T> source) where C : UIContainer { container.Add(source); return container; }
     [OverloadResolutionPriority(8)] public static C With<C,T>(this C container, ExplicitExpression<IList<T>> source) where C : UIContainer { container.Add(source); return container; }
     [OverloadResolutionPriority(8)] public static C With<C,T,R>(this C container, ExplicitExpression<IList<T>,R> source) where C : UIContainer where R : UIElement { container.Add(source); return container; }
@@ -112,8 +115,11 @@ public static class CompositionExtensions
     [OverloadResolutionPriority(8)] public static UIContainer Finish<C,T>(this C container, ExplicitExpression<T[]> source) where C : UIContainer { var parent = RequireFinishParent(container); container.Add(source); return parent; }
     [OverloadResolutionPriority(8)] public static UIContainer Finish<C,T,R>(this C container, ExplicitExpression<T[],R> source) where C : UIContainer where R : UIElement { var parent = RequireFinishParent(container); container.Add(source); return parent; }
     [OverloadResolutionPriority(4)] public static UIContainer Finish<C,T>(this C container, T[,] source) where C : UIContainer { var parent = RequireFinishParent(container); container.Add(source); return parent; }
+    [OverloadResolutionPriority(4)] public static UIContainer Finish<C,T>(this C container, T[,,] source) where C : UIContainer { var parent = RequireFinishParent(container); container.Add(source); return parent; }
     [OverloadResolutionPriority(8)] public static UIContainer Finish<C,T>(this C container, ExplicitExpression<T[,]> source) where C : UIContainer { var parent = RequireFinishParent(container); container.Add(source); return parent; }
+    [OverloadResolutionPriority(8)] public static UIContainer Finish<C,T>(this C container, ExplicitExpression<T[,,]> source) where C : UIContainer { var parent = RequireFinishParent(container); container.Add(source); return parent; }
     [OverloadResolutionPriority(8)] public static UIContainer Finish<C,T,R>(this C container, ExplicitExpression<T[,],R> source) where C : UIContainer where R : UIElement { var parent = RequireFinishParent(container); container.Add(source); return parent; }
+    [OverloadResolutionPriority(8)] public static UIContainer Finish<C,T,R>(this C container, ExplicitExpression<T[,,],R> source) where C : UIContainer where R : UIElement { var parent = RequireFinishParent(container); container.Add(source); return parent; }
     [OverloadResolutionPriority(3)] public static UIContainer Finish<C,T>(this C container, IList<T> source) where C : UIContainer { var parent = RequireFinishParent(container); container.Add(source); return parent; }
     [OverloadResolutionPriority(8)] public static UIContainer Finish<C,T>(this C container, ExplicitExpression<IList<T>> source) where C : UIContainer { var parent = RequireFinishParent(container); container.Add(source); return parent; }
     [OverloadResolutionPriority(8)] public static UIContainer Finish<C,T,R>(this C container, ExplicitExpression<IList<T>,R> source) where C : UIContainer where R : UIElement { var parent = RequireFinishParent(container); container.Add(source); return parent; }

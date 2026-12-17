@@ -17,8 +17,6 @@ public class UIButton : Component<UIButton, Button>
         OnClick = onClick;
     }
 
-    protected override Button Create() => new();
-
     protected override void Configure(ComponentContext<Button> context)
     {
         context.Bind(Text, (native, value) => native.Content = value);

@@ -9,6 +9,7 @@ public sealed class ComponentContext<TNative>
     where TNative : FrameworkElement
 {
     private readonly UIElement _owner;
+    private readonly object? _presentationScope;
     private bool _disposed;
     private int _synchronizationDepth;
 
@@ -21,6 +22,7 @@ public sealed class ComponentContext<TNative>
     internal ComponentContext(UIElement owner, TNative native)
     {
         _owner = owner;
+        _presentationScope = WinUIRenderer.CurrentPresentationScope;
         Native = native;
 
         WinUIRenderer.RegisterNativeCleanup(
@@ -63,7 +65,7 @@ public sealed class ComponentContext<TNative>
         try
         {
             var presentation =
-                WinUIRenderer.MountSubroot(root, _owner);
+                WinUIRenderer.MountSubroot(root, _owner, _presentationScope);
 
             if (_disposed)
             {

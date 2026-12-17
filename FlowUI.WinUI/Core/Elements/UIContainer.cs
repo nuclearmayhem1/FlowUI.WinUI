@@ -87,12 +87,34 @@ public partial class UIContainer : UIElement, IEnumerable<UIElement>
     /// Commit failures do not reverse committed changes.
     /// </remarks>
     protected void ReconcileChildren(
-    IReadOnlyList<UIElement> children,
-    Action apply,
-    Action rollback,
-    Action commit,
-    UIElement? namedElement = null,
-    string? assignedName = null, Action? committed = null)
+        IReadOnlyList<UIElement> children,
+        Action apply,
+        Action rollback,
+        Action commit,
+        UIElement? namedElement = null,
+        string? assignedName = null,
+        Action? committed = null)
+    {
+        ReconcileChildren(
+            children,
+            apply,
+            rollback,
+            commit,
+            namedElement,
+            assignedName,
+            committed,
+            authority: null);
+    }
+
+    internal void ReconcileChildren(
+        IReadOnlyList<UIElement> children,
+        Action apply,
+        Action rollback,
+        Action commit,
+        UIElement? namedElement,
+        string? assignedName,
+        Action? committed,
+        UIElement? authority)
     {
         Children.Reconcile(
             children,
@@ -100,7 +122,9 @@ public partial class UIContainer : UIElement, IEnumerable<UIElement>
             rollback,
             commit,
             namedElement,
-            assignedName, committed: committed);
+            assignedName,
+            authority: authority,
+            committed: committed);
     }
 
     protected void ValidateChildOwnership(UIElement element)

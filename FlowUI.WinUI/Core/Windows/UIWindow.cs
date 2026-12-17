@@ -38,6 +38,46 @@ public sealed partial class UIWindow : DynamicObject
 
     private Window? _nativeWindow;
     private FrameworkElement? _mountedContent;
+    private WindowLayerHost? _layerHost;
+
+    internal WindowLayerHost? CurrentLayerHost => _layerHost;
+
+    internal WindowLayerHost EnsureLayerHost()
+    {
+        VerifyAccess();
+        if (_layerHost != null) return _layerHost;
+        if (_nativeWindow == null)
+            throw new InvalidOperationException("Layers require an explicit native window.");
+
+        var host = new WindowLayerHost(this);
+        // During initial root mounting the primary native representation is
+        // not available yet. MountContent will install it after rendering.
+        if (_mountedContent is { } primary)
+        {
+            if (!ReferenceEquals(_nativeWindow.Content, primary))
+                throw new InvalidOperationException("Native window content changed outside FlowUI.");
+            _layerHost = host;
+            try
+            {
+                _nativeWindow.Content = null;
+                host.AttachPrimary(primary);
+                _nativeWindow.Content = host;
+            }
+            catch
+            {
+                try
+                {
+                    if (ReferenceEquals(_nativeWindow.Content, host))
+                        _nativeWindow.Content = null;
+                    host.Dispose();
+                    _nativeWindow.Content = primary;
+                }
+                finally { _layerHost = null; }
+                throw;
+            }
+        }
+        return _layerHost = host;
+    }
     private DispatcherQueue? _dispatcher;
     private int? _owningThread;
     private bool _lifecycleBusy;
@@ -104,7 +144,7 @@ public sealed partial class UIWindow : DynamicObject
                     throw new InvalidOperationException(
                         "Container already belongs to a window.");
 
-            if (value.SubrootOwner != null)
+            if (value.SubrootOwner != null || value.LayerReservation != null)
                 throw new InvalidOperationException(
                     "Component-owned roots must be released before window assignment.");
 
@@ -315,25 +355,35 @@ public sealed partial class UIWindow : DynamicObject
             throw new InvalidOperationException(
                 "Native window content must be empty before mounting a FlowUI root.");
 
-        var content = WinUIRenderer.MountWindowRoot(_root, this);
-
+        FrameworkElement? content = null;
         try
         {
-            _nativeWindow.Content = content;
+            content = WinUIRenderer.MountWindowRoot(_root, this);
+            if (_layerHost is { } host)
+            {
+                host.AttachPrimary(content);
+                _nativeWindow.Content = host;
+            }
+            else
+                _nativeWindow.Content = content;
             _mountedContent = content;
         }
         catch (Exception mountError)
         {
+            var errors = new List<Exception> { mountError };
             try
             {
-                WinUIRenderer.Unmount(content);
+                if (ReferenceEquals(_nativeWindow.Content, _layerHost) ||
+                    ReferenceEquals(_nativeWindow.Content, content))
+                    _nativeWindow.Content = null;
             }
-            catch (Exception cleanupError)
-            {
-                throw new AggregateException(
-                    mountError, cleanupError).Flatten();
-            }
-
+            catch (Exception e) { errors.Add(e); }
+            try { if (content != null) WinUIRenderer.Unmount(content); }
+            catch (Exception e) { errors.Add(e); }
+            try { _layerHost?.Dispose(); }
+            catch (Exception e) { errors.Add(e); }
+            finally { _layerHost = null; }
+            if (errors.Count > 1) throw new AggregateException(errors).Flatten();
             throw;
         }
     }
@@ -341,41 +391,26 @@ public sealed partial class UIWindow : DynamicObject
     private void UnmountContent(bool detach = true)
     {
         var content = _mountedContent;
-
-        if (content == null) return;
-
+        var host = _layerHost;
+        if (content == null && host == null) return;
         _mountedContent = null;
-
-        Exception? detachError = null;
-
+        var errors = new List<Exception>();
         try
         {
-            if (detach &&
-                _nativeWindow != null &&
-                ReferenceEquals(_nativeWindow.Content, content))
+            if (detach && _nativeWindow != null &&
+                (ReferenceEquals(_nativeWindow.Content, host) ||
+                 ReferenceEquals(_nativeWindow.Content, content)))
                 _nativeWindow.Content = null;
         }
-        catch (Exception ex)
-        {
-            detachError = ex;
-        }
-
-        try
-        {
-            WinUIRenderer.Unmount(content);
-        }
-        catch (Exception cleanupError)
-        {
-            if (detachError != null)
-                throw new AggregateException(
-                    detachError, cleanupError).Flatten();
-
-            throw;
-        }
-
-        if (detachError != null)
-            System.Runtime.ExceptionServices.ExceptionDispatchInfo
-                .Capture(detachError).Throw();
+        catch (Exception e) { errors.Add(e); }
+        try { if (content != null) WinUIRenderer.Unmount(content); }
+        catch (Exception e) { errors.Add(e); }
+        try { host?.Dispose(); }
+        catch (Exception e) { errors.Add(e); }
+        finally { _layerHost = null; }
+        if (errors.Count == 1)
+            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(errors[0]).Throw();
+        if (errors.Count > 1) throw new AggregateException(errors).Flatten();
     }
 
     internal void Attach(Window window)

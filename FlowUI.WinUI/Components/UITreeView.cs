@@ -17,13 +17,13 @@ public partial class UITreeView : Component<UITreeView, TreeView>
             throw new System.InvalidOperationException(
                 "TreeView must be accessed on its owning UI thread.");
 
-        return _native ??= new TreeView
+        return _native ??= ComponentPipeline.CreateNative<TreeView>(native =>
         {
-            SelectionMode = TreeViewSelectionMode.Single,
-            CanDragItems = false,
-            CanReorderItems = false,
-            AllowDrop = false
-        };
+            native.SelectionMode = TreeViewSelectionMode.Single;
+            native.CanDragItems = false;
+            native.CanReorderItems = false;
+            native.AllowDrop = false;
+        });
     }
 
     protected override TreeView Create() => GetNative();

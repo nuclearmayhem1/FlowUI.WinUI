@@ -72,13 +72,13 @@ public static class WinUIRenderer
         }
     }
 
-    private static FrameworkElement? RenderSafe(FlowElement element)
+    private static FrameworkElement? RenderSafe(FlowElement element, object presentationScope)
     {
         if (!element.IsEligible) return null;
 
         try
         {
-            return RenderTransactional(element);
+            return RenderTransactional(element, presentationScope);
         }
         catch (Exception e)
         {
@@ -98,7 +98,7 @@ public static class WinUIRenderer
         }
     }
 
-    private static FrameworkElement RenderTransactional(FlowElement element)
+    private static FrameworkElement RenderTransactional(FlowElement element, object presentationScope)
     {
         element.AcquireThreadAffinity();
 
@@ -106,10 +106,16 @@ public static class WinUIRenderer
 
         var transaction = _transaction ??= new();
         int checkpoint = transaction.Count;
+        var previousScope = _presentationScope;
+        _presentationScope = presentationScope;
 
         try
         {
             var control = Render(element);
+
+            NativeBoundsController.Attach(element, control, presentationScope);
+
+            element.AttachLayerPresentation(control, presentationScope);
 
             RegisterCleanup(control, element.ReleaseThreadAffinity);
 
@@ -158,6 +164,7 @@ public static class WinUIRenderer
         }
         finally
         {
+            _presentationScope = previousScope;
             if (ownsTransaction)
                 _transaction = null;
         }
@@ -173,13 +180,15 @@ public static class WinUIRenderer
 
     internal static FrameworkElement MountSubroot(
     FlowElement element,
-    FlowElement owner)
-    => MountCore(element, null, owner);
+    FlowElement owner,
+    object? presentationScope = null)
+    => MountCore(element, null, owner, presentationScope);
 
     private static FrameworkElement MountCore(
         FlowElement element,
         UIWindow? window,
-        FlowElement? subrootAuthority)
+        FlowElement? subrootAuthority,
+        object? inheritedPresentationScope = null)
     {
         Stylesheet.VerifyNotApplying();
         UIElementCollection.VerifyNotApplyingReconciliation();
@@ -190,6 +199,8 @@ public static class WinUIRenderer
             throw new InvalidOperationException(
                 "Window-owned roots must be mounted by their owning window.");
 
+        if (element.LayerReservation != null && subrootAuthority == null)
+            throw new InvalidOperationException("Layer content must be mounted by its owning component.");
         if (!ReferenceEquals(element.SubrootOwner, subrootAuthority))
             throw new InvalidOperationException(
                 "Owned subroots must be mounted by their owning component.");
@@ -207,6 +218,7 @@ public static class WinUIRenderer
                 "FlowUI must be mounted on a UI thread.");
 
         var host = new Border();
+        var presentationScope = inheritedPresentationScope ?? new object();
 
         FrameworkElement? representation = null;
 
@@ -237,7 +249,7 @@ public static class WinUIRenderer
             {
                 if (representation != null) return;
 
-                var control = RenderSafe(element);
+                var control = RenderSafe(element, presentationScope);
 
                 if (control == null) return;
 
@@ -418,6 +430,13 @@ public static class WinUIRenderer
     [ThreadStatic]
     private static Dictionary<FrameworkElement, FlowElement>? _subrootHosts;
 
+    // A root mount owns one token, inherited by its children and subroots.
+    // The ambient token is scoped only to synchronous rendering.
+    [ThreadStatic]
+    private static object? _presentationScope;
+
+    internal static object? CurrentPresentationScope => _presentationScope;
+
     [ThreadStatic]
     private static List<FrameworkElement>? _transaction;
     [ThreadStatic]
@@ -425,6 +444,16 @@ public static class WinUIRenderer
 
     private static Dictionary<FrameworkElement, List<Action>> _cleanup
         => _threadCleanup ??= new();
+
+    // An actual WinUI object cannot belong to two visual trees at once.
+    // Reject reuse before a new pipeline adds callbacks or mutates child hosts.
+    internal static void VerifyNativeAvailable(FrameworkElement native)
+    {
+        if (_cleanup.ContainsKey(native) &&
+            NativeCoreController.GetController(native) != null)
+            throw new InvalidOperationException(
+                "This native representation is already mounted. A simultaneous mount requires its own native instance.");
+    }
 
     internal static void RegisterNativeCleanup(object control, Action cleanup)
     {
@@ -487,7 +516,7 @@ public static class WinUIRenderer
                 FlowUI.WinUI.Core.IComponent component => component.RenderComponent(),
                 INativeElement native => native.RenderNative(),
                 _ when element.GetType() == typeof(FlowElement)
-                    => ComponentPipeline.Render(element, () => new Border()),
+                    => ComponentPipeline.Render<Border>(element, ComponentPipeline.CreateNative<Border>),
                 _ => throw new NotSupportedException(
                     $"Unsupported FlowUI element: {element.GetType().Name}")
             };
@@ -503,6 +532,8 @@ public static class WinUIRenderer
     FrameworkElement owner,
     IChildHost host)
     {
+        var presentationScope = _presentationScope ?? new object();
+
         var representations =
             new Dictionary<FlowElement, FrameworkElement>(
                 ReferenceEqualityComparer.Instance);
@@ -558,7 +589,7 @@ public static class WinUIRenderer
 
             if (index < 0) return;
 
-            var control = RenderSafe(child);
+            var control = RenderSafe(child, presentationScope);
 
             if (control == null) return;
 

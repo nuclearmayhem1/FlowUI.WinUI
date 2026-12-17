@@ -9,13 +9,14 @@ public class UIScrollViewer : ContainerComponent<UIScrollViewer, ScrollViewer>
     {
     }
 
-    protected override ScrollViewer Create() => new()
-    {
-        VerticalScrollMode = ScrollMode.Auto,
-        VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
-        HorizontalScrollMode = ScrollMode.Disabled,
-        HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled
-    };
+    protected override ScrollViewer Create()
+        => ComponentPipeline.CreateNative<ScrollViewer>(native =>
+        {
+            native.VerticalScrollMode = ScrollMode.Auto;
+            native.VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
+            native.HorizontalScrollMode = ScrollMode.Disabled;
+            native.HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled;
+        });
 
     protected override IChildHost CreateChildHost(ScrollViewer native)
     {

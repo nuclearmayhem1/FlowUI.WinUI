@@ -289,15 +289,13 @@ public class UICollection
 
 
     protected override ContentControl Create()
-        => new()
+        => ComponentPipeline.CreateNative<ContentControl>(native =>
         {
-            Padding = new Thickness(0),
-            BorderThickness = new Thickness(0),
-            HorizontalContentAlignment =
-                HorizontalAlignment.Stretch,
-            VerticalContentAlignment =
-                VerticalAlignment.Stretch
-        };
+            native.Padding = new Thickness(0);
+            native.BorderThickness = new Thickness(0);
+            native.HorizontalContentAlignment = HorizontalAlignment.Stretch;
+            native.VerticalContentAlignment = VerticalAlignment.Stretch;
+        });
 
     protected override void Configure(
         ComponentContext<ContentControl> context)

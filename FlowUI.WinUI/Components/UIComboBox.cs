@@ -43,7 +43,6 @@ public class UIComboBox<T> : Component<UIComboBox<T>, ComboBox>
         for (int i = 0; i < items.Count; i++) if (comparer.Equals(items[i], item)) { next = i; break; }
         SelectedIndex.Value = next;
     }
-    protected override ComboBox Create() => new();
     protected override void Configure(ComponentContext<ComboBox> context)
     {
         context.Bind(Items, (n, items) => { n.ItemsSource = items.Select(x => ItemFormatter?.Invoke(x) ?? x?.ToString() ?? "null").ToArray(); n.SelectedIndex = SelectedIndex.Value; });
